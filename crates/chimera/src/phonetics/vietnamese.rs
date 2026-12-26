@@ -1,6 +1,6 @@
 use std::borrow::Cow;
 
-use super::syllables::FrontEnd;
+use super::syllables::{is_pinyin_only, FrontEnd};
 use super::{Bend, Edge, Intonation, Phrase, Segment, Syllable};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -701,7 +701,19 @@ impl FrontEnd for Vietnamese {
     }
 
     fn continues(&self, c: char) -> bool {
-        is_vi_letter(c) || is_vi_combining_mark(c) || c == '-' || c == '\''
+        is_vi_letter(c) || is_vi_combining_mark(c) || c == '-' || c == '\'' || is_pinyin_only(c)
+    }
+
+    fn claims(&self, word: &str) -> bool {
+        // A word carrying a pinyin-only tone mark that is not a Vietnamese letter (ǎ ǐ ǒ ǔ ǖ ǚ ǘ
+        // ǜ, ā ē ī ō ū and their capitals) is pinyin's, not Vietnamese's. Vietnamese tone marks
+        // (à è ì ò ù and their capitals) ARE Vietnamese letters, so "chào"/"mà" stay claimed here:
+        // they are valid pinyin too, and the selected language wins.
+        // Known limit: words carrying only the sắc/huyền marks (á é í ó ú / à è ì ò ù) are
+        // Vietnamese letters, so Vietnamese still claims them under VI — "dìdi", "xuéxiào",
+        // "shàngkè" read as Vietnamese (one syllable each), not two Mandarin syllables. Telling
+        // them apart needs a dictionary the router lacks; accepted trade-off (MF-4).
+        !word.chars().any(|c| is_pinyin_only(c) && !is_vi_letter(c))
     }
 
     fn word(&self, tok: &str) -> Vec<Syllable> {

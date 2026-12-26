@@ -342,3 +342,31 @@ fn no_other_front_end_produces_the_plain_ipa_diphthongs_spanish_adds() {
     let es = SpanishG2P::new();
     assert!(nuclei("aire", Lang::Es, &es, &zh).contains(&"ai".to_string()));
 }
+
+/// MF-4 repro: toned pinyin under the Vietnamese chip. `nǐ hǎo 你` sings three syllables under
+/// EN/TR/ES/FI (Pinyin claims the toned words, Mandarin reads 你), but VI left Pinyin out of its
+/// router list, so Vietnamese claimed the prefixes "n", "h", "o" and the tone marks were dropped:
+/// four syllables. Vietnamese stays first — "mà" is both Vietnamese and valid pinyin (ma4), and the
+/// selected language must win, so it keeps its own word (no Mandarin tone).
+#[test]
+fn pinyin_under_vi_routes_to_mandarin() {
+    use chimera::phonetics::mandarin::MandarinLexicon;
+    use chimera::phonetics::syllables::{Lang, lyrics_in};
+
+    let mut zh = MandarinLexicon::new();
+    zh.load("你\tni3"); // the minimal lexicon that reads 你
+    let g2p = |_: &str, _: bool| Vec::<Segment>::new();
+
+    // The reviewer's repro: three syllables under VI, the same reading as the other chips.
+    let vi = lyrics_in("nǐ hǎo 你", &g2p, &zh, Lang::Vi);
+    assert_eq!(vi.len(), 3, "VI must route toned pinyin to Pinyin, got {vi:?}");
+    for (lang, name) in [(Lang::En, "En"), (Lang::Tr, "Tr"), (Lang::Es, "Es"), (Lang::Fi, "Fi")] {
+        assert_eq!(vi, lyrics_in("nǐ hǎo 你", &g2p, &zh, lang), "VI differs from {name}");
+    }
+
+    // A word that is both Vietnamese and valid pinyin ("mà" = ma4) stays Vietnamese's: the
+    // Vietnamese front end sets no Mandarin tone (it draws the tone as a pitch bend instead).
+    let ma = lyrics_in("mà", &g2p, &zh, Lang::Vi);
+    assert_eq!(ma.len(), 1, "{ma:?}");
+    assert!(ma[0].tone.is_none(), "Vietnamese must keep its own word, not route to Mandarin");
+}

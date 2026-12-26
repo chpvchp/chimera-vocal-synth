@@ -339,7 +339,8 @@ impl<W: WordSource> FrontEnd for English<'_, W> {
 /// Pinyin tone marks and tone digits that Spanish does not use: a word carrying one is pinyin's,
 /// even when Spanish is the selected Latin-script language. The router scans through them so the
 /// whole pinyin word is offered to `Pinyin` instead of Spanish claiming a prefix ("n" of "nǐhǎo").
-fn is_pinyin_only(c: char) -> bool {
+/// Vietnamese declines the same marks that are not Vietnamese letters ("nǐ" yes, "chào" no).
+pub(crate) fn is_pinyin_only(c: char) -> bool {
     matches!(c,
         // lowercase pinyin tone marks that are not also Spanish accents
         'ā' | 'ē' | 'ī' | 'ō' | 'ū' | 'ǖ'
@@ -538,10 +539,11 @@ pub enum Lang {
 }
 
 /// Lyrics → sung syllables through every built-in front end, with Latin script read as `lang`:
-/// pinyin (only words with tones; before the Latin-script language, which shares its alphabet),
-/// English (`g2p`), Turkish, Spanish, Finnish or Vietnamese, Korean, Russian, Japanese kana, and
-/// Mandarin with its lexicon (empty: Han characters are skipped). The one list the app, the wasm
-/// engine and the CLI all read lyrics through, so a new front end can't be missing from one of them.
+/// pinyin (only words with tones; before the Latin-script language, which shares its alphabet, but
+/// after Vietnamese, whose words are sometimes valid pinyin too), English (`g2p`), Turkish,
+/// Spanish, Finnish or Vietnamese, Korean, Russian, Japanese kana, and Mandarin with its lexicon
+/// (empty: Han characters are skipped). The one list the app, the wasm engine and the CLI all read
+/// lyrics through, so a new front end can't be missing from one of them.
 pub fn lyrics_in(text: &str, g2p: &impl WordSource, zh: &MandarinLexicon, lang: Lang) -> Vec<Syllable> {
     match lang {
         Lang::En => read_lyrics(text, &[&Pinyin, &English(g2p), &Korean, &Russian, &Japanese, &Mandarin(zh)]),
@@ -558,6 +560,8 @@ pub fn lyrics_in(text: &str, g2p: &impl WordSource, zh: &MandarinLexicon, lang: 
             super::finnish::adjust_boundaries(&mut out);
             out
         }
-        Lang::Vi => read_lyrics(text, &[&Vietnamese, &Korean, &Russian, &Japanese, &Mandarin(zh)]),
+        // Vietnamese before pinyin: "chào", "mà" are both, and the selected language wins. A word
+        // carrying a pinyin-only tone mark ("nǐ") is declined by Vietnamese, so it stays pinyin.
+        Lang::Vi => read_lyrics(text, &[&Vietnamese, &Pinyin, &Korean, &Russian, &Japanese, &Mandarin(zh)]),
     }
 }
