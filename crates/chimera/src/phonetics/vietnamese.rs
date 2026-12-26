@@ -507,7 +507,7 @@ fn split_rhyme(rhyme: &str) -> (Vec<ViSegment>, ViSegment, Vec<ViSegment>, Optio
 
     // Ánh xạ nguyên âm chính
     let nucleus_ipa = match nucleus_str {
-        "iê" | "yê" | "ia" => "iə",
+        "iê" | "yê" | "ia" | "ya" => "iə",
         "ươ" | "ưa" => "ɯə",
         "uô" | "ua" => "uə",
         "a" => "a",
@@ -1056,6 +1056,24 @@ mod tests {
         assert_eq!(bac.coda.len(), 1, "bác coda must be just k, no j offglide");
         assert_eq!(bac.coda[0].ipa, "k");
         assert_eq!(bac.coda[0].aspirated, Some(false), "bác final k must be unreleased");
+    }
+
+    /// MF-3 repro: vần "uya" (kiểu "khuya") rơi vào fallback "a" → /xwa/, mất nguyên âm
+    /// Rising. Nay "uya" map thành "iə" cạnh "iê"/"yê"/"ia" → "khuya" = /xw iə/ (glide w +
+    /// nucleus iə). Người bản ngữ — tác giả commit (caophuc) — xác nhận ~60–80% khớp giọng Bắc.
+    #[test]
+    fn uya_rhyme_keeps_its_rising_nucleus() {
+        let khuya = word_to_syllable("khuya", Dialect::Bac, true, false);
+        assert_eq!(
+            khuya.nucleus.ipa,
+            "iə",
+            "khuya lost its uya rising nucleus (got {:?})",
+            khuya.nucleus.ipa
+        );
+        // "kh" -> /x/, glide /w/ từ 'uy' nối vào onset: /xw iə/
+        let onset: Vec<&str> = khuya.onset.iter().map(|s| s.ipa).collect();
+        assert_eq!(onset, vec!["x", "w"], "khuya onset should be x + glide w");
+        assert!(khuya.coda.is_empty(), "khuya has no coda");
     }
 
     #[test]
