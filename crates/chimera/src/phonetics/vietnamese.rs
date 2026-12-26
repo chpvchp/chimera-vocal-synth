@@ -459,33 +459,44 @@ fn split_rhyme(rhyme: &str) -> (Vec<ViSegment>, ViSegment, Vec<ViSegment>, Optio
         }
     }
 
-    // Tách âm cuối (coda)
-    let coda_patterns: &[(&str, &str, bool)] = &[
-        ("ch", "k", false),
-        ("ng", "ŋ", true),
-        ("nh", "ɲ", true),
-        ("m", "m", true),
-        ("n", "n", true),
-        ("p", "p", false),
-        ("t", "t", false),
-        ("c", "k", false),
-        ("i", "j", false),
-        ("y", "j", false),
-        ("o", "w", false),
-        ("u", "w", false),
+    // Tách âm cuối (coda): (chữ coda, các IPA đoạn, có mũi, stop không bật hơi). "-ch" ra 2 đoạn:
+    // offglide /j/ + stop /k/ unreleased (bản ngữ: "bách" = /b a j k˭/); "-c" chỉ /k/ unreleased.
+    // Phụ âm tắc cuối -c -ch -p -t là UNRELEASED (không burst, không bật hơi), như stop không bật hơi
+    // của Mandarin và tense stop tiếng Hàn (IPA ˭); nasal (m n ng nh) và offglide không phải stop giữ nguyên.
+    let coda_patterns: &[(&str, &[&str], bool, bool)] = &[
+        ("ch", &["j", "k"], false, true),
+        ("ng", &["ŋ"], true, false),
+        ("nh", &["ɲ"], true, false),
+        ("m", &["m"], true, false),
+        ("n", &["n"], true, false),
+        ("p", &["p"], false, true),
+        ("t", &["t"], false, true),
+        ("c", &["k"], false, true),
+        ("i", &["j"], false, false),
+        ("y", &["j"], false, false),
+        ("o", &["w"], false, false),
+        ("u", &["w"], false, false),
     ];
 
     let mut coda = Vec::new();
     let mut nasal_lead = None;
     let mut nucleus_str = r;
 
-    for &(pat, ipa, is_nasal) in coda_patterns {
+    for &(pat, ipas, is_nasal, unreleased) in coda_patterns {
         if r.len() > pat.len() && r.ends_with(pat) {
             let prefix = &r[..r.len() - pat.len()];
             // Không cắt nhầm nguyên âm đôi mở thành âm cuối
-            if !matches!(r, "ia" | "ua" | "ưa" | "iê" | "yê" | "uô" | "ươ") {
+            if !matches!(r, "ia" | "ua" | "ưa" | "iê" | "yê" | "uy" | "uô" | "ươ") {
                 nucleus_str = prefix;
-                coda.push(ViSegment::new(ipa));
+                // Đoạn stop cuối unreleased (˭); offglide (/j/ của "-ch") không phải stop nên giữ nguyên.
+                let last = ipas.len() - 1;
+                for (i, ipa) in ipas.iter().enumerate() {
+                    coda.push(if i == last && unreleased {
+                        ViSegment::unaspirated(ipa)
+                    } else {
+                        ViSegment::new(ipa)
+                    });
+                }
                 if is_nasal {
                     nasal_lead = Some(0.35);
                 }
@@ -1013,6 +1024,38 @@ mod tests {
         let gi = word_to_syllable("gì", Dialect::Bac, true, false);
         assert_eq!(gi.onset[0].ipa, "z");
         assert_eq!(gi.nucleus.ipa, "i");
+    }
+
+    /// MF-3 repro: phụ âm tắc cuối tiếng Việt -c -ch -p -t là UNRELEASED (không burst, không bật
+    /// hơi), như stop không bật hơi của Mandarin và tense stop của tiếng Hàn (IPA ˭). Chúng đang map
+    /// bằng `ViSegment::new` → `aspirated: None` → planner cho stop released kèm gesture bật hơi, nên
+    /// "bác" và "bách" đều hát ra "k" bật hơi. Phải mang `aspirated: Some(false)` để engine giữ lại
+    /// phần release (kiểm qua flag điều khiển gesture, không chỉ qua IPA — cả trước và sau đều là "k").
+    #[test]
+    fn final_stops_c_ch_p_t_are_unreleased() {
+        // (word, expected coda IPA) covering all four final stops: -c -ch -p -t.
+        for (word, ipa) in [("bác", "k"), ("bách", "k"), ("cáp", "p"), ("bát", "t")] {
+            let s = word_to_syllable(word, Dialect::Bac, true, false);
+            let coda = s.coda.last().expect("a final stop");
+            assert_eq!(coda.ipa, ipa, "{word}: wrong coda");
+            assert_eq!(coda.aspirated, Some(false), "{word}: final stop must be unreleased (˭)");
+        }
+    }
+
+    /// MF-3: "-ch" âm cuối ra offglide /j/ + stop unreleased /k˭/ (bản ngữ xác nhận: "bách" =
+    /// /b a j k˭/, khác "bác" = /b a k˭/ chỉ ở offglide /j/). "-c" chỉ /k˭/, không có /j/.
+    #[test]
+    fn ch_coda_has_j_offglide_before_unreleased_k() {
+        let bach = word_to_syllable("bách", Dialect::Bac, true, false);
+        assert_eq!(bach.coda.len(), 2, "bách coda must be j + k, got {} segment(s)", bach.coda.len());
+        assert_eq!(bach.coda[0].ipa, "j", "bách offglide must be j");
+        assert_eq!(bach.coda[1].ipa, "k", "bách final stop must be k");
+        assert_eq!(bach.coda[1].aspirated, Some(false), "bách final k must be unreleased");
+
+        let bac = word_to_syllable("bác", Dialect::Bac, true, false);
+        assert_eq!(bac.coda.len(), 1, "bác coda must be just k, no j offglide");
+        assert_eq!(bac.coda[0].ipa, "k");
+        assert_eq!(bac.coda[0].aspirated, Some(false), "bác final k must be unreleased");
     }
 
     #[test]
