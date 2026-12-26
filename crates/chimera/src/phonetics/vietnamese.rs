@@ -851,6 +851,140 @@ fn vi_word_is_parseable(cleaned: &str) -> bool {
     vi_rhyme_is_parseable(&rhyme)
 }
 
+// ==========================================
+// ĐỌC SỐ (MF-2) — chuẩn đã chốt: 0–1.000.000 lời đủ (trăm/nghìn/triệu); > 1.000.000 từng chữ
+// số; số âm = "âm" + số. 10 = "mười"; 1 hàng đơn vị sau mươi: "một" (nhóm 10–19) / "mốt" (nhóm ≥20);
+// 5 sau "mươi" = "lăm", 5 sau "linh" = "năm"; hàng chục = 0 (có hàng trăm trở lên) = "linh".
+// ==========================================
+
+const VI_ONES: [&str; 10] = ["không", "một", "hai", "ba", "bốn", "năm", "sáu", "bảy", "tám", "chín"];
+const VI_TENS: [&str; 10] = ["", "mười", "hai mươi", "ba mươi", "bốn mươi", "năm mươi", "sáu mươi", "bảy mươi", "tám mươi", "chín mươi"];
+
+/// Đơn vị sau "mươi": o=1 → "một" (nhóm 10–19) hay "mốt" (nhóm ≥20); o=5 → "lăm"; còn lại VI_ONES[o].
+fn vi_unit_after_muoi(o: u64, tens_is_one: bool) -> &'static str {
+    if o == 1 {
+        return if tens_is_one { "một" } else { "mốt" };
+    }
+    if o == 5 {
+        return "lăm";
+    }
+    VI_ONES[o as usize]
+}
+
+/// Số < 1000 thành lời (chưa có bậc nghìn/triệu).
+fn vi_below_thousand(n: u64) -> String {
+    if n == 0 {
+        return String::new();
+    }
+    if n < 10 {
+        return VI_ONES[n as usize].to_string();
+    }
+    if n < 100 {
+        let t = (n / 10) as usize;
+        let o = (n % 10) as usize;
+        if t == 1 {
+            // 10–19: "mười" + đơn vị (11 = mười một, 15 = mười lăm)
+            if o == 0 {
+                return "mười".to_string();
+            }
+            return format!("mười {}", vi_unit_after_muoi(o as u64, true));
+        }
+        // 20–99: X mươi + đơn vị (21 = hai mươi mốt, 25 = hai mươi lăm)
+        if o == 0 {
+            return VI_TENS[t].to_string();
+        }
+        return format!("{} {}", VI_TENS[t], vi_unit_after_muoi(o as u64, false));
+    }
+    // 100–999: X trăm + phần dư; hàng chục = 0 → "linh" (101 = một trăm linh một, 105 = một trăm linh năm)
+    let h = (n / 100) as usize;
+    let rem = n % 100;
+    let mut out = format!("{} trăm", VI_ONES[h]);
+    if rem > 0 {
+        if rem < 10 {
+            out.push_str(&format!(" linh {}", VI_ONES[rem as usize]));
+        } else {
+            out.push(' ');
+            out.push_str(&vi_below_thousand(rem));
+        }
+    }
+    out
+}
+
+/// Số thành lời tiếng Việt theo chuẩn: 0–1.000.000 lời đủ; > 1.000.000 từng chữ số.
+fn number_words(n: u64) -> String {
+    if n == 0 {
+        return "không".to_string();
+    }
+    if n > 1_000_000 {
+        return n
+            .to_string()
+            .chars()
+            .map(|d| VI_ONES[(d as u8 - b'0') as usize])
+            .collect::<Vec<_>>()
+            .join(" ");
+    }
+    if n == 1_000_000 {
+        return "một triệu".to_string();
+    }
+    if n >= 1000 {
+        let q = n / 1000;
+        let r = n % 1000;
+        let mut out = vi_below_thousand(q);
+        out.push_str(" nghìn");
+        if r > 0 {
+            if r < 100 {
+                // Phần dư < 100: hàng trăm = 0 → "không trăm"; hàng chục = 0 (r < 10) → "linh".
+                // 1001 = một nghìn không trăm linh một; 1010 = một nghìn không trăm mười;
+                // 2065 = hai nghìn không trăm sáu mươi lăm.
+                out.push_str(" không trăm");
+                if r < 10 {
+                    out.push_str(&format!(" linh {}", VI_ONES[r as usize]));
+                } else {
+                    out.push(' ');
+                    out.push_str(&vi_below_thousand(r));
+                }
+            } else {
+                out.push(' ');
+                out.push_str(&vi_below_thousand(r));
+            }
+        }
+        return out;
+    }
+    vi_below_thousand(n)
+}
+
+/// Đổi các cụm chữ số trong văn bản thành lời tiếng Việt (tiền lệ Finnish/Turkish/English
+/// `expand_numbers`). '-' đứng một mình (không nằm sau chữ/chữ số) là dấu số âm → "âm" + số.
+fn expand_numbers(text: &str) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = String::with_capacity(text.len());
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        let neg = (c == '-' || c == '\u{2212}')
+            && (i == 0 || !(chars[i - 1].is_alphabetic() || chars[i - 1].is_ascii_digit()))
+            && chars.get(i + 1).is_some_and(|&n| n.is_ascii_digit());
+        if neg || c.is_ascii_digit() {
+            if neg {
+                i += 1;
+                out.push_str("âm");
+            }
+            let mut digits = String::new();
+            while i < chars.len() && chars[i].is_ascii_digit() {
+                digits.push(chars[i]);
+                i += 1;
+            }
+            out.push(' ');
+            out.push_str(&number_words(digits.parse::<u64>().unwrap_or(0)));
+            out.push(' ');
+        } else {
+            out.push(c);
+            i += 1;
+        }
+    }
+    out
+}
+
 /// Chuyển 1 đoạn văn tiếng Việt -> (segments, words) cho Speak.
 ///
 /// MF-2: ranh giới từ là dấu câu (ASCII + full-width), số và khoảng trắng — KHÔNG lọc bỏ rồi gộp
@@ -858,10 +992,12 @@ fn vi_word_is_parseable(cleaned: &str) -> bool {
 /// từ (tiền lệ Finnish `words_in`), rồi từ có '-' được tách từng phần (như Finnish `said`), nên
 /// `xin-chào` ra 2 âm tiết khớp Sing.
 pub fn speak_words(text: &str) -> (Vec<Segment>, Vec<String>) {
+    // MF-2: đổi các cụm chữ số thành lời tiếng Việt trước khi tách từ (123 → "một trăm hai mươi ba").
+    let expanded = expand_numbers(text);
     let mut all_segs = Vec::new();
     let mut words = Vec::new();
 
-    for raw in text.split(|c: char| !(is_vi_letter(c) || is_vi_combining_mark(c) || c == '-' || c == '\'')) {
+    for raw in expanded.split(|c: char| !(is_vi_letter(c) || is_vi_combining_mark(c) || c == '-' || c == '\'')) {
         let token: String = raw.trim_matches(|c| c == '-' || c == '\'').to_string();
         if !token.chars().any(is_vi_letter) {
             continue;
@@ -1098,6 +1234,45 @@ mod tests {
         // Speak: "xin-chào" → 2 từ "xin", "chào" (mỗi từ 1 âm tiết) — khớp Sing.
         let (_, words) = speak_words("xin-chào");
         assert_eq!(words, vec!["xin".to_string(), "chào".to_string()], "Speak phải cho 2 từ 'xin', 'chào' khớp Sing");
+    }
+
+    /// MF-2: đọc số theo chuẩn user chốt. 0–1.000.000 lời đủ; > 1.000.000 từng chữ số;
+    /// số âm "âm" + số (qua expand_numbers).
+    #[test]
+    fn number_words_matches_standard() {
+        // 0 → 1.000.000: lời đủ
+        assert_eq!(number_words(0), "không");
+        assert_eq!(number_words(10), "mười");
+        assert_eq!(number_words(11), "mười một");
+        assert_eq!(number_words(15), "mười lăm");
+        assert_eq!(number_words(21), "hai mươi mốt");
+        assert_eq!(number_words(25), "hai mươi lăm");
+        assert_eq!(number_words(101), "một trăm linh một");
+        assert_eq!(number_words(105), "một trăm linh năm");
+        assert_eq!(number_words(1000), "một nghìn");
+        // phần dư < 100 dưới bậc nghìn: hàng trăm = 0 → "không trăm" (+ "linh" nếu hàng chục = 0)
+        assert_eq!(number_words(1001), "một nghìn không trăm linh một");
+        assert_eq!(number_words(1010), "một nghìn không trăm mười");
+        assert_eq!(number_words(2065), "hai nghìn không trăm sáu mươi lăm");
+        assert_eq!(number_words(1105), "một nghìn một trăm linh năm");
+        assert_eq!(number_words(10105), "mười nghìn một trăm linh năm");
+        assert_eq!(number_words(100105), "một trăm nghìn một trăm linh năm");
+        assert_eq!(number_words(1000000), "một triệu");
+        // > 1.000.000: từng chữ số
+        assert_eq!(number_words(1503900), "một năm không ba chín không không");
+        // số âm: expand_numbers thêm "âm" trước số
+        assert_eq!(expand_numbers("-10").trim(), "âm mười");
+    }
+
+    /// MF-2: số không bị drop im lặng — "123" đọc thành lời "một trăm hai mươi ba".
+    #[test]
+    fn digits_are_not_dropped() {
+        let (_, words) = speak_words("tôi có 123 con mèo");
+        assert_eq!(
+            words,
+            vec!["tôi", "có", "một", "trăm", "hai", "mươi", "ba", "con", "mèo"],
+            "'123' phải đọc thành lời 'một trăm hai mươi ba', không drop"
+        );
     }
 
     /// MF-5 repro: a raw `uə` segment under the English chip. On main the shared table had no
