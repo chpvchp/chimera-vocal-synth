@@ -666,7 +666,8 @@ pub fn word_to_syllable(
         nucleus,
         coda,
         tone,
-        pitch: tone_to_pitch_bends(tone),
+        // SF-6: Sing flat theo Mandarin — note/melody quyết định cao độ, tone chỉ vẽ trong Speak.
+        pitch: vec![],
         nasal_lead,
         word_end,
         phrase_end,
