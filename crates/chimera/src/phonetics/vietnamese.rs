@@ -865,6 +865,31 @@ mod tests {
         }
     }
 
+    /// MF-5 repro: a raw `uə` segment under the English chip. On main the shared table had no
+    /// `uə`, so English fell back to 80 ms inherent (78.9 ms planned); the PR's table entry gave
+    /// every language 230/120 (226.6 ms). The rising nuclei belong to Vietnamese alone — no other
+    /// front end emits them, so they must not leak into the shared table.
+    #[test]
+    fn rising_nuclei_stay_vietnamese_only() {
+        use super::super::durations::{inherent_ms_lang, klatt_durations_lang, SegInfo};
+        use super::super::syllables::Lang;
+
+        for ipa in ["iə", "uə", "ɯə"] {
+            assert_eq!(inherent_ms_lang(ipa, Lang::Vi), Some((230.0, 120.0)), "{ipa} missing for Vi");
+            for lang in [Lang::En, Lang::Tr, Lang::Es, Lang::Fi] {
+                assert!(inherent_ms_lang(ipa, lang).is_none(), "{ipa} leaked into the shared table for {lang:?}");
+            }
+        }
+
+        // The reviewer's rendered case: raw `uə` under English keeps main's fallback duration.
+        let segs = vec![Segment { ipa: "uə".into(), ..Default::default() }];
+        let info = |_: &Segment| SegInfo { vowel: true, ..Default::default() };
+        let en = klatt_durations_lang(&segs, info, Lang::En)[0];
+        let vi = klatt_durations_lang(&segs, info, Lang::Vi)[0];
+        assert!(en < 0.1, "raw `uə` under English must keep main's ~78.9 ms fallback, got {en:.4}");
+        assert!(vi > 0.2, "Vietnamese `uə` keeps its ~226.6 ms rising nucleus, got {vi:.4}");
+    }
+
     #[test]
     fn the_vietnamese_front_end_does_not_claim_other_scripts() {
         assert!(!Vietnamese.starts('Ж'));
