@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+
 use super::syllables::FrontEnd;
 use super::{Bend, Edge, Intonation, Phrase, Segment, Syllable};
 
@@ -91,18 +93,50 @@ fn is_combining_mark(c: char) -> bool {
     )
 }
 
-fn compose_vietnamese(text: &str) -> String {
-    let lower = text.to_lowercase();
-    let mut chars = lower.chars().peekable();
+/// Composes Vietnamese letters into NFC so the tone parser never sees an orphaned mark.
+/// Two decomposed forms reach it: NFD (`e` + U+0302 + U+0323) and partial composition — a
+/// precomposed quality vowel (`ê` `ô` `ơ` `ư` `ă` `â`) followed by a separate tone mark
+/// (e.g. `Ê` + U+0323). Both become the single precomposed character (`ệ`) that
+/// `extract_tone_and_clean` matches; otherwise the tone mark is orphaned and the tone lost.
+/// A vowel composes at most one quality mark (circumflex, breve, horn) and one tone mark
+/// (grave, acute, hook, tilde, dot), so the order the marks arrive in does not change the
+/// result. Expects lowercase (callers lowercase first); Borrowed when there is nothing to
+/// compose.
+fn normalize_nfc(text: &str) -> Cow<'_, str> {
+    if !text.contains([
+        '\u{0300}',
+        '\u{0301}',
+        '\u{0302}',
+        '\u{0303}',
+        '\u{0306}',
+        '\u{0309}',
+        '\u{031B}',
+        '\u{0323}',
+    ]) {
+        return Cow::Borrowed(text);
+    }
     let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
 
     while let Some(c) = chars.next() {
-        if !matches!(c, 'a' | 'e' | 'i' | 'o' | 'u' | 'y') {
+        // Expand a precomposed quality vowel to its base letter and quality mark so a
+        // following tone mark composes with it (partial composition).
+        let (base, expanded_quality) = match c {
+            'ê' => ('e', Some('\u{0302}')),
+            'ô' => ('o', Some('\u{0302}')),
+            'ơ' => ('o', Some('\u{031B}')),
+            'ư' => ('u', Some('\u{031B}')),
+            'ă' => ('a', Some('\u{0306}')),
+            'â' => ('a', Some('\u{0302}')),
+            _ => (c, None),
+        };
+        if !matches!(base, 'a' | 'e' | 'i' | 'o' | 'u' | 'y') {
             out.push(c);
             continue;
         }
 
         let mut marks = Vec::new();
+        marks.extend(expanded_quality);
         while chars.peek().is_some_and(|&next| is_combining_mark(next)) {
             marks.push(chars.next().unwrap());
         }
@@ -116,14 +150,14 @@ fn compose_vietnamese(text: &str) -> String {
             '\u{0306}' => '~',
             _ => '+',
         });
-        let vowel = match (c, quality) {
+        let vowel = match (base, quality) {
             ('a', Some('^')) => 'â',
             ('a', Some('~')) => 'ă',
             ('e', Some('^')) => 'ê',
             ('o', Some('^')) => 'ô',
             ('o', Some('+')) => 'ơ',
             ('u', Some('+')) => 'ư',
-            _ => c,
+            _ => base,
         };
         let tone_mark = marks.iter().copied().find(|mark| {
             matches!(
@@ -202,7 +236,7 @@ fn compose_vietnamese(text: &str) -> String {
             _ => vowel,
         };
         out.push(composed);
-        let quality_used = vowel != c;
+        let quality_used = vowel != base;
         let tone_used = composed != vowel;
         for mark in marks {
             let consumed = (quality_used && Some(mark) == quality_mark)
@@ -213,7 +247,14 @@ fn compose_vietnamese(text: &str) -> String {
         }
     }
 
-    out
+    Cow::Owned(out)
+}
+
+/// Lowercases and NFC-composes Vietnamese text so word recognition and the tone parser see
+/// precomposed characters, never orphaned combining marks.
+fn compose_vietnamese(text: &str) -> String {
+    let lower = text.to_lowercase();
+    normalize_nfc(&lower).into_owned()
 }
 
 // ==========================================
@@ -835,6 +876,48 @@ mod tests {
         let syllable = Vietnamese.word("VIE\u{0323}\u{0302}T");
         assert_eq!(syllable[0].nucleus.ipa, "iə");
         assert_eq!(syllable[0].text, "VIE\u{0323}\u{0302}T");
+    }
+
+    /// MF-1 repro: partial Unicode composition. A precomposed quality vowel (Ê Ô Ơ Ư Ă Â)
+    /// followed by a separate tone mark (e.g. "Ê" + U+0323) must compose into the single
+    /// precomposed character the tone parser matches. Before the fix the tone mark was
+    /// orphaned: the tone was lost (Ngang) and a stray combining mark leaked into `clean`.
+    #[test]
+    fn partial_composition_composes_quality_vowel_with_tone_mark() {
+        // The reviewer's exact cases. `compose_vietnamese` gives the NFC form (tone kept);
+        // `extract_tone_and_clean` pulls the tone out, so `clean` keeps only the quality vowel.
+        assert_eq!(compose_vietnamese("VI\u{00CA}\u{0323}T"), "vi\u{1EC7}t"); // việt (ệ U+1EC7)
+        assert_eq!(
+            extract_tone_and_clean("VI\u{00CA}\u{0323}T"),
+            ("vi\u{00EA}t".to_string(), Tone::Nang) // viêt (ê U+00EA), tone Nang
+        );
+        assert_eq!(
+            extract_tone_and_clean("\u{0110}\u{01A0}\u{0309}"),
+            ("\u{0111}\u{01A1}".to_string(), Tone::Hoi) // đơ (đ ơ), tone Hoi
+        );
+        assert_eq!(
+            extract_tone_and_clean("V\u{00E2}\u{0303}n"),
+            ("v\u{00E2}n".to_string(), Tone::Nga) // vân (â), tone Nga
+        );
+
+        // All 30 quality-vowel × tone-mark combinations: `clean` keeps the quality vowel,
+        // the tone is extracted, and no combining mark leaks into `clean`.
+        let quality = ['\u{00EA}', '\u{00F4}', '\u{01A1}', '\u{01B0}', '\u{0103}', '\u{00E2}'];
+        let tones = [
+            ('\u{0300}', Tone::Huyen),
+            ('\u{0301}', Tone::Sac),
+            ('\u{0309}', Tone::Hoi),
+            ('\u{0303}', Tone::Nga),
+            ('\u{0323}', Tone::Nang),
+        ];
+        for &q in &quality {
+            for &(mark, tone) in &tones {
+                let input = format!("{q}{mark}");
+                let (clean, got) = extract_tone_and_clean(&input);
+                assert_eq!(clean, q.to_string(), "{q:?} + {mark:?} leaked a stray mark: {clean:?}");
+                assert_eq!(got, tone, "{q:?} + {mark:?} lost its tone");
+            }
+        }
     }
 
     #[test]
