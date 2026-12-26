@@ -6,7 +6,6 @@ use super::{Bend, Edge, Intonation, Phrase, Segment, Syllable};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Dialect {
     Bac, // Hà Nội
-    Nam, // Miền Nam
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -391,7 +390,6 @@ fn split_onset<'a>(s: &'a str, dialect: Dialect) -> (Vec<ViSegment>, &'a str) {
                 "ch" => vec![ViSegment::unaspirated("tɕ")],
                 "tr" => match dialect {
                     Dialect::Bac => vec![ViSegment::unaspirated("tɕ")],
-                    Dialect::Nam => vec![ViSegment::unaspirated("ʈ")],
                 },
                 "gh" | "g" => vec![ViSegment::new("ɣ")],
                 "gi" | "d" => vec![map_gi_d(dialect)],
@@ -410,15 +408,12 @@ fn split_onset<'a>(s: &'a str, dialect: Dialect) -> (Vec<ViSegment>, &'a str) {
                 "n" => vec![ViSegment::new("n")],
                 "r" => match dialect {
                     Dialect::Bac => vec![ViSegment::new("z")],
-                    Dialect::Nam => vec![ViSegment::new("r")],
                 },
                 "s" => match dialect {
                     Dialect::Bac => vec![ViSegment::new("s")],
-                    Dialect::Nam => vec![ViSegment::new("ʂ")],
                 },
                 "v" => match dialect {
                     Dialect::Bac => vec![ViSegment::new("v")],
-                    Dialect::Nam => vec![ViSegment::new("j")],
                 },
                 "x" => vec![ViSegment::new("s")],
                 _ => vec![],
@@ -433,7 +428,6 @@ fn split_onset<'a>(s: &'a str, dialect: Dialect) -> (Vec<ViSegment>, &'a str) {
 fn map_gi_d(dialect: Dialect) -> ViSegment {
     match dialect {
         Dialect::Bac => ViSegment::new("z"),
-        Dialect::Nam => ViSegment::new("j"),
     }
 }
 
