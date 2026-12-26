@@ -802,24 +802,32 @@ pub fn word(typed: &str) -> Vec<Segment> {
 }
 
 /// Chuyển 1 đoạn văn tiếng Việt -> (segments, words) cho Speak.
+///
+/// MF-2: ranh giới từ là dấu câu (ASCII + full-width), số và khoảng trắng — KHÔNG lọc bỏ rồi gộp
+/// từ như trước (`chào。bạn` từng bị lọc mất `。` thành một từ `chàobạn`). '-' và '\'' ở lại trong
+/// từ (tiền lệ Finnish `words_in`), rồi từ có '-' được tách từng phần (như Finnish `said`), nên
+/// `xin-chào` ra 2 âm tiết khớp Sing.
 pub fn speak_words(text: &str) -> (Vec<Segment>, Vec<String>) {
     let mut all_segs = Vec::new();
     let mut words = Vec::new();
 
-    for raw in text.split_whitespace() {
-        let display: String = raw
-            .chars()
-            .filter(|&c| is_vi_letter(c) || is_vi_combining_mark(c))
-            .collect();
-        let normalized = compose_vietnamese(&display);
-        let clean: String = normalized.chars().filter(|c| is_vi_letter(*c)).collect();
-        if clean.is_empty() {
+    for raw in text.split(|c: char| !(is_vi_letter(c) || is_vi_combining_mark(c) || c == '-' || c == '\'')) {
+        let token: String = raw.trim_matches(|c| c == '-' || c == '\'').to_string();
+        if !token.chars().any(is_vi_letter) {
             continue;
         }
-        let segs = word(&clean);
-        if !segs.is_empty() {
-            all_segs.extend(segs);
-            words.push(display);
+        for part in token.split('-').filter(|p| p.chars().any(is_vi_letter)) {
+            let display: String = part.chars().filter(|&c| is_vi_letter(c) || is_vi_combining_mark(c)).collect();
+            let normalized = compose_vietnamese(&display);
+            let clean: String = normalized.chars().filter(|c| is_vi_letter(*c)).collect();
+            if clean.is_empty() {
+                continue;
+            }
+            let segs = word(&clean);
+            if !segs.is_empty() {
+                all_segs.extend(segs);
+                words.push(display);
+            }
         }
     }
 
@@ -837,9 +845,9 @@ pub fn to_phrases(text: &str) -> Vec<Phrase> {
             return;
         }
         let (intonation, pause) = match punct {
-            Some('?') => (Intonation::Question, 0.30),
-            Some(',') | Some(';') | Some(':') => (Intonation::Flat, 0.18),
-            Some('.') | Some('!') => (Intonation::Statement, 0.30),
+            Some('?') | Some('？') => (Intonation::Question, 0.30),
+            Some(',') | Some(';') | Some(':') | Some('，') | Some('；') | Some('：') | Some('、') | Some('\u{FF64}') => (Intonation::Flat, 0.18),
+            Some('.') | Some('!') | Some('。') | Some('！') | Some('\u{FF61}') => (Intonation::Statement, 0.30),
             _ => (Intonation::Statement, 0.0),
         };
         phrases.push(Phrase {
@@ -851,7 +859,8 @@ pub fn to_phrases(text: &str) -> Vec<Phrase> {
     };
 
     for ch in text.chars() {
-        if matches!(ch, '.' | '!' | '?' | ',' | ';' | ':' | '\n') {
+        // MF-2: dấu câu ASCII + full-width (，。！？；：、、 và nửa chiều ､ ｡) đều là ranh giới phrase.
+        if matches!(ch, '.' | '!' | '?' | ',' | ';' | ':' | '\n' | '。' | '！' | '？' | '，' | '；' | '：' | '、' | '\u{FF64}' | '\u{FF61}') {
             flush(&buf, Some(ch), &mut phrases);
             buf.clear();
         } else {
@@ -978,6 +987,34 @@ mod tests {
         for (i, contour) in contours.iter().enumerate() {
             assert!(contours[i + 1..].iter().all(|other| *other != *contour));
         }
+    }
+
+    /// MF-2 repro: Speak phải giữ dấu câu (ASCII + full-width) và '-' là ranh giới từ, không lọc
+    /// bỏ rồi gộp từ. "chào。bạn" (chấm full-width) → 2 từ; "xin-chào" → 2 từ (khớp Sing 2 syllable).
+    #[test]
+    fn speak_keeps_punct_and_hyphen_boundaries() {
+        let (_, words) = speak_words("chào。bạn");
+        assert_eq!(words, vec!["chào".to_string(), "bạn".to_string()], "Speak phải tách 'chào。bạn' thành 2 từ");
+
+        let (_, words2) = speak_words("xin-chào");
+        assert_eq!(words2, vec!["xin".to_string(), "chào".to_string()], "Speak phải tách 'xin-chào' thành 2 từ");
+    }
+
+    /// MF-2: ranh giới full-width `，`/`。` và `-` cho Speak; từ Việt hợp lệ (có tone) không
+    /// bị ảnh hưởng (không rớt ký tự, không đổi cách đọc).
+    #[test]
+    fn speak_fullwidth_boundaries_and_valid_words_unaffected() {
+        // dấu phẩy full-width là ranh giới từ
+        let (_, w) = speak_words("chào，bạn");
+        assert_eq!(w, vec!["chào".to_string(), "bạn".to_string()]);
+
+        // dấu chấm full-width nhiều lần + dấu cuối cùng (không tạo từ rỗng)
+        let (_, w2) = speak_words("tôi。kể。chuyện。");
+        assert_eq!(w2, vec!["tôi".to_string(), "kể".to_string(), "chuyện".to_string()]);
+
+        // từ Việt hợp lệ có tone, tách bằng khoảng trắng — giữ nguyên, không rớt ký tự
+        let (_, w3) = speak_words("xin chào các bạn");
+        assert_eq!(w3, vec!["xin".to_string(), "chào".to_string(), "các".to_string(), "bạn".to_string()]);
     }
 
     /// MF-5 repro: a raw `uə` segment under the English chip. On main the shared table had no
