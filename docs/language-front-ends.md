@@ -393,7 +393,9 @@ onset, so the consonants already sing its pitch and a rise starts low rather tha
 middle bend is centred on the vowel (a dip or a peak inside it). A melisma continues at its written
 pitches. The planner draws bends without knowing what they mean. A syllable without bends sings
 exactly as before, and no built-in front end writes one now: Mandarin's tones were bends, and
-its listener chose the melody as written (above).
+its listener chose the melody as written (above). Vietnamese's six tones follow the same rule,
+a choice a native speaker's ear made: a song is flat and the note decides the pitch, the
+contours ride only in Speak.
 
 ## Adding a language
 
