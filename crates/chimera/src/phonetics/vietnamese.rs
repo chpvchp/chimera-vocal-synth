@@ -801,6 +801,56 @@ pub fn word(typed: &str) -> Vec<Segment> {
     segs
 }
 
+/// MF-2: một vần có tạo được nguyên âm hợp lệ không? Mirror `split_rhyme` (bỏ glide, bỏ coda)
+/// rồi kiểm phần nguyên âm còn lại có toàn nguyên âm Việt không. Vần không tạo được nguyên âm hợp lệ
+/// (như "ell" của "hello") → từ không parse được. Fallback `"a"` ở `split_rhyme` vẫn còn cho Sing
+/// (Sing xử lý PR sau); helper này chỉ dùng riêng cho đường Speak, không đụng code Sing.
+fn vi_rhyme_is_parseable(rhyme: &str) -> bool {
+    let mut r = rhyme;
+    // glide (mirror split_rhyme)
+    if (r.starts_with('o') || r.starts_with('u')) && r.chars().count() > 1 {
+        let mut chars = r.chars();
+        let first = chars.next().unwrap();
+        let next = chars.next().unwrap();
+        let is_glide = matches!((first, next), ('o', 'a' | 'ă' | 'e') | ('u', 'â' | 'ê' | 'ơ' | 'y' | 'a'));
+        if is_glide && r != "ua" {
+            r = &r[first.len_utf8()..];
+        }
+    }
+    // coda (mirror split_rhyme): bỏ coda cuối nếu có và vần không nằm trong don't-cut list
+    const CODA: &[&str] = &["ch", "ng", "nh", "m", "n", "p", "t", "c", "i", "y", "o", "u"];
+    for pat in CODA {
+        if r.len() > pat.len() && r.ends_with(pat) && !matches!(r, "ia" | "ua" | "ưa" | "iê" | "yê" | "uy" | "uô" | "ươ") {
+            r = &r[..r.len() - pat.len()];
+            break;
+        }
+    }
+    !r.is_empty() && r.chars().all(is_vi_vowel)
+}
+
+/// MF-2: từ (đã compose + lọc) có parse được không? Từ KHÔNG có nguyên âm có thể là phụ âm đứng
+/// một mình (`spell_standalone_consonant` đánh vần: b→bê, c→xê…) → không skip, để `word()` xử lý.
+/// Từ CÓ nguyên âm mà vần không tạo được nguyên âm hợp lệ → không parse được → Speak skip, không đoán "a".
+fn vi_word_is_parseable(cleaned: &str) -> bool {
+    if cleaned.is_empty() {
+        return false;
+    }
+    // Bỏ dấu thanh trước (word_to_syllable cũng làm vậy): is_vi_vowel chỉ chứa nguyên âm gốc, nên
+    // "chào" phải thành "chao" rồi mới kiểm vần, nếu không "à" (nguyên âm có dấu) bị coi là phụ âm.
+    let (tone_free, _tone) = extract_tone_and_clean(cleaned);
+    if tone_free.is_empty() {
+        return false;
+    }
+    if !tone_free.chars().any(is_vi_vowel) {
+        return true;
+    }
+    let (_, rhyme) = split_onset(&tone_free, Dialect::Bac);
+    if rhyme.is_empty() {
+        return true;
+    }
+    vi_rhyme_is_parseable(&rhyme)
+}
+
 /// Chuyển 1 đoạn văn tiếng Việt -> (segments, words) cho Speak.
 ///
 /// MF-2: ranh giới từ là dấu câu (ASCII + full-width), số và khoảng trắng — KHÔNG lọc bỏ rồi gộp
@@ -821,6 +871,10 @@ pub fn speak_words(text: &str) -> (Vec<Segment>, Vec<String>) {
             let normalized = compose_vietnamese(&display);
             let clean: String = normalized.chars().filter(|c| is_vi_letter(*c)).collect();
             if clean.is_empty() {
+                continue;
+            }
+            // MF-2: từ không parse được (vần không khớp bảng nguyên âm) → skip, không đoán "a".
+            if !vi_word_is_parseable(&clean) {
                 continue;
             }
             let segs = word(&clean);
@@ -1015,6 +1069,35 @@ mod tests {
         // từ Việt hợp lệ có tone, tách bằng khoảng trắng — giữ nguyên, không rớt ký tự
         let (_, w3) = speak_words("xin chào các bạn");
         assert_eq!(w3, vec!["xin".to_string(), "chào".to_string(), "các".to_string(), "bạn".to_string()]);
+    }
+
+    /// MF-2: từ không parse được (tiếng Anh dưới chip VI) không được đoán mò thành "a".
+    /// "hello world" → skip hoàn toàn (không segment, không từ), thay vì ra "h a w | a".
+    #[test]
+    fn unknown_word_gets_no_a_guess() {
+        let (segments, words) = speak_words("hello world");
+        assert!(words.is_empty(), "từ không parse được phải bị skip, không đoán 'a': {:?}", words);
+        assert!(segments.is_empty(), "không được sinh segment đoán mò cho từ không parse được");
+    }
+
+    /// MF-2: Sing và Speak cho cùng số âm tiết khi cùng một từ. "xin-chào" → Sing 2 syllable,
+    /// Speak 2 từ (mỗi từ 1 âm tiết). Trước đây Speak gộp thành 1 từ "xinchào" (1 âm tiết)
+    /// trong khi Sing đã cho 2 — hai đường lệch nhau.
+    #[test]
+    fn sing_and_speak_agree_on_same_word() {
+        use super::super::mandarin::MandarinLexicon;
+        use super::super::syllables::{lyrics_in, Lang};
+
+        let zh = MandarinLexicon::new();
+        let g2p = |_: &str, _: bool| Vec::<Segment>::new();
+
+        // Sing: "xin-chào" → 2 syllable (FrontEnd Vietnamese tách '-' mỗi phần một âm tiết).
+        let sing = lyrics_in("xin-chào", &g2p, &zh, Lang::Vi);
+        assert_eq!(sing.len(), 2, "Sing phải cho 2 syllable cho 'xin-chào', got {}", sing.len());
+
+        // Speak: "xin-chào" → 2 từ "xin", "chào" (mỗi từ 1 âm tiết) — khớp Sing.
+        let (_, words) = speak_words("xin-chào");
+        assert_eq!(words, vec!["xin".to_string(), "chào".to_string()], "Speak phải cho 2 từ 'xin', 'chào' khớp Sing");
     }
 
     /// MF-5 repro: a raw `uə` segment under the English chip. On main the shared table had no
