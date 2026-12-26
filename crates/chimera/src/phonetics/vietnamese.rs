@@ -635,8 +635,11 @@ pub fn word_to_syllable(
         (cleaned, tone)
     };
 
+    // "gi" is a digraph onset (/z/) only before a vowel; before a consonant its "i" is the rhyme's
+    // vowel, so keep it (cleaned[1..] = "i" + rest, e.g. "gin" -> rhyme "in"). "gi" + ê keeps its
+    // "i" too (iê -> iə). "gi" + another vowel and "gi" alone go to split_onset as before.
     let (mut onset, rhyme) = if let Some(rest) = cleaned.strip_prefix("gi")
-        && rest.starts_with('ê')
+        && (rest.starts_with('ê') || (!rest.is_empty() && !is_vi_vowel(rest.chars().next().unwrap())))
     {
         (vec![map_gi_d(dialect)], &cleaned[1..])
     } else {
@@ -686,6 +689,12 @@ fn is_vi_letter(c: char) -> bool {
                 | '\u{01AF}'..='\u{01B0}'
                 | '\u{1EA0}'..='\u{1EF9}'
         )
+}
+
+/// The base vowels a tone-free (cleaned) Vietnamese rhyme can start with; any other Vietnamese
+/// letter is a consonant. Used to tell "gi" + vowel (a digraph onset) from "gi" + consonant.
+fn is_vi_vowel(c: char) -> bool {
+    matches!(c, 'a' | 'ă' | 'â' | 'e' | 'ê' | 'i' | 'o' | 'ô' | 'ơ' | 'u' | 'ư' | 'y')
 }
 
 fn is_vi_combining_mark(c: char) -> bool {
@@ -983,6 +992,27 @@ mod tests {
         let vi = klatt_durations_lang(&segs, info, Lang::Vi)[0];
         assert!(en < 0.1, "raw `uə` under English must keep main's ~78.9 ms fallback, got {en:.4}");
         assert!(vi > 0.2, "Vietnamese `uə` keeps its ~226.6 ms rising nucleus, got {vi:.4}");
+    }
+
+    /// MF-3 repro: "gìn" sang "z a" — mất nguyên âm `i` và phụ âm cuối `n`. Digraph "gi" khớp
+    /// tham lam và "ăn" mất chữ `i`, chừa lại "n" làm vần không nguyên âm → rơi vào fallback "a".
+    /// Đúng ra "gìn" = /z/ + i + n: một "gi" bị theo bởi phụ âm phải giữ `i` làm nguyên âm vần.
+    /// "gi" + nguyên âm ("gia", "giê") và "gi" đứng một mình ("gì") không đổi.
+    #[test]
+    fn gi_before_a_consonant_keeps_the_rhyme_vowel() {
+        let gin = word_to_syllable("gìn", Dialect::Bac, true, false);
+        assert_eq!(gin.onset[0].ipa, "z");
+        assert_eq!(gin.nucleus.ipa, "i", "gìn lost its rhyme vowel i");
+        assert_eq!(gin.coda.len(), 1, "gìn lost its coda n");
+        assert_eq!(gin.coda[0].ipa, "n");
+
+        // Regression: "gi" + vowel and "gi" alone keep their readings.
+        let gia = word_to_syllable("gia", Dialect::Bac, true, false);
+        assert_eq!(gia.onset[0].ipa, "z");
+        assert_eq!(gia.nucleus.ipa, "a");
+        let gi = word_to_syllable("gì", Dialect::Bac, true, false);
+        assert_eq!(gi.onset[0].ipa, "z");
+        assert_eq!(gi.nucleus.ipa, "i");
     }
 
     #[test]
