@@ -27,7 +27,7 @@ export const SONG_LANG: Readonly<Record<string, SongLang>> = {
 };
 
 /** the languages EN/TR/ES/FI chooses between (a Lang added to the engine must be added here too) */
-const LATIN: Record<Lang, true> = { en: true, tr: true, es: true, fi: true };
+const LATIN: Record<Lang, true> = { en: true, tr: true, es: true, fi: true, vi: true };
 
 /** whether a song's language is one EN/TR/ES/FI chooses (picking the song sets it) */
 export const isLatin = (l: SongLang | undefined): l is Lang => l !== undefined && Object.hasOwn(LATIN, l);
@@ -133,6 +133,7 @@ const LANG_NAMES: Record<SongLang, string> = {
   tr: "Turkish",
   es: "Spanish",
   fi: "Finnish",
+  vi: "Vietnamese",
   zh: "Mandarin",
   ja: "Japanese",
   ko: "Korean",
