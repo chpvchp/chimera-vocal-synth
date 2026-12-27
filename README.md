@@ -37,14 +37,16 @@ for tests and the `chimera` CLI.
 - **Sing**: type words and the **Sing** button sings them to a tune picked by its mood, each line
   fitted to a phrase of it (Tempo and Key on the Voice screen); **Record video** sings it again into a
   9:16 clip to share. The keys sing the same words a syllable at a time, legato or not, onto a
-  pitch roll; consonants land before the beat. Lyrics can be English, Turkish, Spanish, Finnish or
-  Vietnamese (chosen with EN/TR/ES/FI/VI: Latin script can't tell them apart), Korean (Hangul: one
-  block per note,
-  with Korean sound rules), Japanese (kana, one mora per note) or Russian; each language is a front
-  end ([docs/language-front-ends.md](docs/language-front-ends.md)). Spanish supports neutral Latin
-  American, Rioplatense and Castilian presets.
+  pitch roll; consonants land before the beat. Lyrics can be English, Turkish, Spanish, Finnish or Vietnamese
+  (chosen with EN/TR/ES/FI/VI: Latin script can't tell them apart), Mandarin (Han characters), Korean
+  (Hangul: one block per note, with Korean sound rules), Japanese (kana, one mora per note) or
+  Russian; each language is a front end ([docs/language-front-ends.md](docs/language-front-ends.md)).
+  Spanish supports neutral Latin American, Rioplatense and Castilian presets. The Tune menu lists
+  the moods, which take any words, then the demo songs under their language.
 - **Beatbox**: pads and a step sequencer, every drum an articulatory gesture.
-- **Bestiary**: songbird (two-voice syrinx), seal, alligator and elephant.
+- **Bestiary**: songbird (two-voice syrinx), seal, alligator, elephant, cat (meows, and a purr
+  that keeps going as it breathes in) and sperm whale (seven Dominica codas, a creak and
+  echolocation clicks).
 - **Duet** (`?show=<id>`): two 3D heads replay a pre-rendered song.
 
 Male, female and child bodies blend continuously. Everything on screen animates from live
@@ -104,6 +106,9 @@ cargo run --release -p chimera-cli -- compare tsp    # against 23 real speakers 
 bun tools/spectrogram.ts in.wav out.png
 bun tools/musicxml-to-notes.ts score.mxl P1 --out p1.json   # a score's part → `render notes` melody
 ```
+
+`cargo install --path crates/chimera-cli` puts `chimera` on your PATH. The dictionaries are built in,
+so renders work without the checkout (`chimera licenses` prints their notices).
 
 ## Docs
 
