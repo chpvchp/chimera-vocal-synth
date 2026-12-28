@@ -372,18 +372,27 @@ fn spell_standalone_consonant(s: &str) -> Option<&'static str> {
 // 2. TÁCH & ÁNH XẠ ÂM ĐẦU (ONSET)
 // ==========================================
 fn split_onset<'a>(s: &'a str, dialect: Dialect) -> (Vec<ViSegment>, &'a str) {
+    // "gi" là digraph onset /z/ chỉ trước nguyên âm; trước phụ âm, đứng một mình, hoặc trước ê
+    // thì "i" thuộc vần: "gin" -> vần "in", "giê" -> vần "iê", "gì" -> vần "i". Luật này sống ở
+    // đây (một nguồn duy nhất) nên mọi nơi tách âm đầu thấy cùng một
+    // cách đọc, không lệch nhau.
+    if let Some(rest) = s.strip_prefix("gi") {
+        let keeps_i = match rest.chars().next() {
+            None => true, // "gi" đứng một mình ("gì")
+            Some(c) => c == 'ê' || !is_vi_vowel(c),
+        };
+        let rhyme = if keeps_i { &s[1..] } else { &s[2..] };
+        return (vec![map_gi_d(dialect)], rhyme);
+    }
+
     // Khớp từ dài nhất -> ngắn nhất
     let patterns: &[&str] = &[
-        "ngh", "ng", "nh", "ch", "gh", "gi", "kh", "ph", "qu", "th", "tr", "b", "c", "d", "đ", "g",
+        "ngh", "ng", "nh", "ch", "gh", "kh", "ph", "qu", "th", "tr", "b", "c", "d", "đ", "g",
         "h", "k", "l", "m", "n", "p", "r", "s", "t", "v", "x",
     ];
 
     for &pat in patterns {
         if let Some(rest) = s.strip_prefix(pat) {
-            // Ngoại lệ: "gì" sau khi bỏ dấu còn "gi" -> giữ lại "i" làm vần
-            if pat == "gi" && rest.is_empty() {
-                return (vec![map_gi_d(dialect)], "i");
-            }
             let onset = match pat {
                 "ngh" | "ng" => vec![ViSegment::new("ŋ")],
                 "nh" => vec![ViSegment::new("ɲ")],
@@ -392,7 +401,7 @@ fn split_onset<'a>(s: &'a str, dialect: Dialect) -> (Vec<ViSegment>, &'a str) {
                     Dialect::Bac => vec![ViSegment::unaspirated("tɕ")],
                 },
                 "gh" | "g" => vec![ViSegment::new("ɣ")],
-                "gi" | "d" => vec![map_gi_d(dialect)],
+                "d" => vec![map_gi_d(dialect)],
                 "kh" => vec![ViSegment::new("x")],
                 "ph" => vec![ViSegment::new("f")],
                 "qu" => vec![ViSegment::unaspirated("k"), ViSegment::new("w")],
@@ -434,7 +443,10 @@ fn map_gi_d(dialect: Dialect) -> ViSegment {
 // ==========================================
 // 3. TÁCH & ÁNH XẠ VẦN (NUCLEUS + CODA)
 // ==========================================
-fn split_rhyme(rhyme: &str) -> (Vec<ViSegment>, ViSegment, Vec<ViSegment>, Option<f32>) {
+/// Vần -> (glide, nguyên âm chính, coda, nasal_lead), hoặc `None` khi vần không tạo được nguyên
+/// âm hợp lệ (rỗng, hay cặp chữ không phải vần Việt như "ae"): từ đó không đọc được — không đoán
+/// mò "a" như trước.
+fn split_rhyme(rhyme: &str) -> Option<(Vec<ViSegment>, ViSegment, Vec<ViSegment>, Option<f32>)> {
     let mut glide = Vec::new();
     let mut r = rhyme;
 
@@ -515,7 +527,9 @@ fn split_rhyme(rhyme: &str) -> (Vec<ViSegment>, ViSegment, Vec<ViSegment>, Optio
         "ơ" => "ɤ",
         "u" => "u",
         "ư" => "ɯ",
-        _ => "a",
+        // Vần không ánh xạ được nguyên âm (rỗng, hay cặp chữ không phải vần Việt) -> từ không
+        // đọc được; trả None thay vì đoán "a".
+        _ => return None,
     };
 
     let mut nucleus = ViSegment::new(nucleus_ipa);
@@ -523,7 +537,7 @@ fn split_rhyme(rhyme: &str) -> (Vec<ViSegment>, ViSegment, Vec<ViSegment>, Optio
         nucleus.dur = Some(0.08);
     }
 
-    (glide, nucleus, coda, nasal_lead)
+    Some((glide, nucleus, coda, nasal_lead))
 }
 
 // ==========================================
@@ -627,12 +641,15 @@ fn tone_pitch_points(tone: Tone) -> Vec<[f64; 2]> {
 // ==========================================
 // 5. HÀM CHÍNH: CHUYỂN TỪ -> ÂM TIẾT
 // ==========================================
+/// Một từ -> một âm tiết, hoặc `None` khi từ không đọc được (vần không ánh xạ được nguyên âm hợp
+/// lệ, vd "nh", "ae"). Đây là parser duy nhất cho cả Speak lẫn Sing (`Vietnamese::word` và
+/// `word()`), nên hai đường không thể lệch nhau về từ nào đọc được.
 pub fn word_to_syllable(
     raw: &str,
     dialect: Dialect,
     word_end: bool,
     phrase_end: bool,
-) -> ViSyllable {
+) -> Option<ViSyllable> {
     let (cleaned, tone) = extract_tone_and_clean(raw);
     let (cleaned, tone) = if let Some(spelled) = spell_standalone_consonant(&cleaned) {
         extract_tone_and_clean(spelled)
@@ -640,21 +657,12 @@ pub fn word_to_syllable(
         (cleaned, tone)
     };
 
-    // "gi" is a digraph onset (/z/) only before a vowel; before a consonant its "i" is the rhyme's
-    // vowel, so keep it (cleaned[1..] = "i" + rest, e.g. "gin" -> rhyme "in"). "gi" + ê keeps its
-    // "i" too (iê -> iə). "gi" + another vowel and "gi" alone go to split_onset as before.
-    let (mut onset, rhyme) = if let Some(rest) = cleaned.strip_prefix("gi")
-        && (rest.starts_with('ê') || (!rest.is_empty() && !is_vi_vowel(rest.chars().next().unwrap())))
-    {
-        (vec![map_gi_d(dialect)], &cleaned[1..])
-    } else {
-        split_onset(&cleaned, dialect)
-    };
-    let (glide, nucleus, coda, nasal_lead) = split_rhyme(rhyme);
+    let (mut onset, rhyme) = split_onset(&cleaned, dialect);
+    let (glide, nucleus, coda, nasal_lead) = split_rhyme(rhyme)?;
 
     onset.extend(glide);
 
-    ViSyllable {
+    Some(ViSyllable {
         text: raw.to_string(),
         onset,
         nucleus,
@@ -665,7 +673,7 @@ pub fn word_to_syllable(
         nasal_lead,
         word_end,
         phrase_end,
-    }
+    })
 }
 
 // ==========================================
@@ -740,7 +748,12 @@ impl FrontEnd for Vietnamese {
         let last = parts.len().saturating_sub(1);
 
         for (i, part) in parts.into_iter().enumerate() {
-            let s = word_to_syllable(part, Dialect::Bac, i == last, false);
+            // Từ không đọc được (vần không ánh xạ được nguyên âm) bị skip — cùng một parser với
+            // Speak nên hai đường không lệch nhau về từ nào đọc được.
+            let s = match word_to_syllable(part, Dialect::Bac, i == last, false) {
+                Some(s) => s,
+                None => continue,
+            };
             out.push(Syllable {
                 text: s.text,
                 onset: s.onset.iter().map(to_engine_seg).collect(),
@@ -779,7 +792,11 @@ pub fn word(typed: &str) -> Vec<Segment> {
         return Vec::new();
     }
 
-    let s = word_to_syllable(&clean, Dialect::Bac, true, false);
+    // Từ không đọc được -> không segment nào (giống Speak skip), không đoán "a".
+    let s = match word_to_syllable(&clean, Dialect::Bac, true, false) {
+        Some(s) => s,
+        None => return Vec::new(),
+    };
     let mut segs: Vec<Segment> = Vec::new();
     for seg in &s.onset {
         segs.push(to_engine_seg(seg));
@@ -794,56 +811,6 @@ pub fn word(typed: &str) -> Vec<Segment> {
         last.word_end = Some(true);
     }
     segs
-}
-
-/// MF-2: một vần có tạo được nguyên âm hợp lệ không? Mirror `split_rhyme` (bỏ glide, bỏ coda)
-/// rồi kiểm phần nguyên âm còn lại có toàn nguyên âm Việt không. Vần không tạo được nguyên âm hợp lệ
-/// (như "ell" của "hello") → từ không parse được. Fallback `"a"` ở `split_rhyme` vẫn còn cho Sing
-/// (Sing xử lý PR sau); helper này chỉ dùng riêng cho đường Speak, không đụng code Sing.
-fn vi_rhyme_is_parseable(rhyme: &str) -> bool {
-    let mut r = rhyme;
-    // glide (mirror split_rhyme)
-    if (r.starts_with('o') || r.starts_with('u')) && r.chars().count() > 1 {
-        let mut chars = r.chars();
-        let first = chars.next().unwrap();
-        let next = chars.next().unwrap();
-        let is_glide = matches!((first, next), ('o', 'a' | 'ă' | 'e') | ('u', 'â' | 'ê' | 'ơ' | 'y' | 'a'));
-        if is_glide && r != "ua" {
-            r = &r[first.len_utf8()..];
-        }
-    }
-    // coda (mirror split_rhyme): bỏ coda cuối nếu có và vần không nằm trong don't-cut list
-    const CODA: &[&str] = &["ch", "ng", "nh", "m", "n", "p", "t", "c", "i", "y", "o", "u"];
-    for pat in CODA {
-        if r.len() > pat.len() && r.ends_with(pat) && !matches!(r, "ia" | "ua" | "ưa" | "iê" | "yê" | "uy" | "uô" | "ươ") {
-            r = &r[..r.len() - pat.len()];
-            break;
-        }
-    }
-    !r.is_empty() && r.chars().all(is_vi_vowel)
-}
-
-/// MF-2: từ (đã compose + lọc) có parse được không? Từ KHÔNG có nguyên âm có thể là phụ âm đứng
-/// một mình (`spell_standalone_consonant` đánh vần: b→bê, c→xê…) → không skip, để `word()` xử lý.
-/// Từ CÓ nguyên âm mà vần không tạo được nguyên âm hợp lệ → không parse được → Speak skip, không đoán "a".
-fn vi_word_is_parseable(cleaned: &str) -> bool {
-    if cleaned.is_empty() {
-        return false;
-    }
-    // Bỏ dấu thanh trước (word_to_syllable cũng làm vậy): is_vi_vowel chỉ chứa nguyên âm gốc, nên
-    // "chào" phải thành "chao" rồi mới kiểm vần, nếu không "à" (nguyên âm có dấu) bị coi là phụ âm.
-    let (tone_free, _tone) = extract_tone_and_clean(cleaned);
-    if tone_free.is_empty() {
-        return false;
-    }
-    if !tone_free.chars().any(is_vi_vowel) {
-        return true;
-    }
-    let (_, rhyme) = split_onset(&tone_free, Dialect::Bac);
-    if rhyme.is_empty() {
-        return true;
-    }
-    vi_rhyme_is_parseable(&rhyme)
 }
 
 // ==========================================
@@ -1004,10 +971,9 @@ pub fn speak_words(text: &str) -> (Vec<Segment>, Vec<String>) {
             if clean.is_empty() {
                 continue;
             }
-            // MF-2: từ không parse được (vần không khớp bảng nguyên âm) → skip, không đoán "a".
-            if !vi_word_is_parseable(&clean) {
-                continue;
-            }
+            // MF-2: từ không đọc được (vần không ánh xạ được nguyên âm) → `word()` trả rỗng
+            // (clean đã khác rỗng nên rỗng ⟺ không đọc được) → skip, không đoán "a". Cùng một
+            // parser `word_to_syllable` với Sing nên hai đường không lệch nhau.
             let segs = word(&clean);
             if !segs.is_empty() {
                 all_segs.extend(segs);
@@ -1061,9 +1027,15 @@ pub fn to_phrases(text: &str) -> Vec<Phrase> {
 mod tests {
     use super::*;
 
+    /// Một từ hợp lệ phải đọc được; nếu `word_to_syllable` trả `None` thì đây là lỗi test
+    /// (fail với message rõ). Các test dưới chỉ dùng từ đọc được.
+    fn must_parse(word: &str) -> ViSyllable {
+        word_to_syllable(word, Dialect::Bac, true, false).expect("từ hợp lệ phải đọc được")
+    }
+
     #[test]
     fn test_viet_syllable() {
-        let s = word_to_syllable("Việt", Dialect::Bac, true, false);
+        let s = must_parse("Việt");
         assert_eq!(s.tone, Tone::Nang);
         assert_eq!(s.onset[0].ipa, "v");
         assert_eq!(s.nucleus.ipa, "iə");
@@ -1072,7 +1044,7 @@ mod tests {
 
     #[test]
     fn test_th_aspirated() {
-        let s = word_to_syllable("thành", Dialect::Bac, true, false);
+        let s = must_parse("thành");
         assert_eq!(s.onset[0].ipa, "t");
         assert_eq!(s.onset[0].aspirated, Some(true));
         assert_eq!(s.coda[0].ipa, "ɲ");
@@ -1081,14 +1053,14 @@ mod tests {
 
     #[test]
     fn test_standalone_b() {
-        let s = word_to_syllable("B", Dialect::Bac, true, false);
+        let s = must_parse("B");
         assert_eq!(s.onset[0].ipa, "b");
         assert_eq!(s.nucleus.ipa, "e");
     }
 
     #[test]
     fn test_hoa_glide() {
-        let s = word_to_syllable("hoa", Dialect::Bac, true, false);
+        let s = must_parse("hoa");
         assert_eq!(s.onset[0].ipa, "h");
         assert_eq!(s.onset[1].ipa, "w");
         assert_eq!(s.nucleus.ipa, "a");
@@ -1148,7 +1120,7 @@ mod tests {
 
     #[test]
     fn tones_and_rising_nuclei_reach_the_engine() {
-        let tieng = word_to_syllable("tiếng", Dialect::Bac, true, false);
+        let tieng = must_parse("tiếng");
         assert_eq!(tieng.onset[0].ipa, "t");
         assert_eq!(tieng.nucleus.ipa, "iə");
         assert_eq!(tieng.coda[0].ipa, "ŋ");
@@ -1159,7 +1131,7 @@ mod tests {
             Some((230.0, 120.0))
         );
 
-        let huong = word_to_syllable("hương", Dialect::Bac, true, false);
+        let huong = must_parse("hương");
         assert_eq!(huong.nucleus.ipa, "ɯə");
 
         let (segments, words) = speak_words("Ma mà má mả mã mạ");
@@ -1301,17 +1273,17 @@ mod tests {
     /// "gi" + nguyên âm ("gia", "giê") và "gi" đứng một mình ("gì") không đổi.
     #[test]
     fn gi_before_a_consonant_keeps_the_rhyme_vowel() {
-        let gin = word_to_syllable("gìn", Dialect::Bac, true, false);
+        let gin = must_parse("gìn");
         assert_eq!(gin.onset[0].ipa, "z");
         assert_eq!(gin.nucleus.ipa, "i", "gìn lost its rhyme vowel i");
         assert_eq!(gin.coda.len(), 1, "gìn lost its coda n");
         assert_eq!(gin.coda[0].ipa, "n");
 
         // Regression: "gi" + vowel and "gi" alone keep their readings.
-        let gia = word_to_syllable("gia", Dialect::Bac, true, false);
+        let gia = must_parse("gia");
         assert_eq!(gia.onset[0].ipa, "z");
         assert_eq!(gia.nucleus.ipa, "a");
-        let gi = word_to_syllable("gì", Dialect::Bac, true, false);
+        let gi = must_parse("gì");
         assert_eq!(gi.onset[0].ipa, "z");
         assert_eq!(gi.nucleus.ipa, "i");
     }
@@ -1325,7 +1297,7 @@ mod tests {
     fn final_stops_c_ch_p_t_are_unreleased() {
         // (word, expected coda IPA) covering all four final stops: -c -ch -p -t.
         for (word, ipa) in [("bác", "k"), ("bách", "k"), ("cáp", "p"), ("bát", "t")] {
-            let s = word_to_syllable(word, Dialect::Bac, true, false);
+            let s = must_parse(word);
             let coda = s.coda.last().expect("a final stop");
             assert_eq!(coda.ipa, ipa, "{word}: wrong coda");
             assert_eq!(coda.aspirated, Some(false), "{word}: final stop must be unreleased (˭)");
@@ -1336,13 +1308,13 @@ mod tests {
     /// /b a j k˭/, khác "bác" = /b a k˭/ chỉ ở offglide /j/). "-c" chỉ /k˭/, không có /j/.
     #[test]
     fn ch_coda_has_j_offglide_before_unreleased_k() {
-        let bach = word_to_syllable("bách", Dialect::Bac, true, false);
+        let bach = must_parse("bách");
         assert_eq!(bach.coda.len(), 2, "bách coda must be j + k, got {} segment(s)", bach.coda.len());
         assert_eq!(bach.coda[0].ipa, "j", "bách offglide must be j");
         assert_eq!(bach.coda[1].ipa, "k", "bách final stop must be k");
         assert_eq!(bach.coda[1].aspirated, Some(false), "bách final k must be unreleased");
 
-        let bac = word_to_syllable("bác", Dialect::Bac, true, false);
+        let bac = must_parse("bác");
         assert_eq!(bac.coda.len(), 1, "bác coda must be just k, no j offglide");
         assert_eq!(bac.coda[0].ipa, "k");
         assert_eq!(bac.coda[0].aspirated, Some(false), "bác final k must be unreleased");
@@ -1353,7 +1325,7 @@ mod tests {
     /// nucleus iə). Người bản ngữ — tác giả commit (caophuc) — xác nhận ~60–80% khớp giọng Bắc.
     #[test]
     fn uya_rhyme_keeps_its_rising_nucleus() {
-        let khuya = word_to_syllable("khuya", Dialect::Bac, true, false);
+        let khuya = must_parse("khuya");
         assert_eq!(
             khuya.nucleus.ipa,
             "iə",
@@ -1372,5 +1344,46 @@ mod tests {
         assert!(!Vietnamese.starts('あ'));
         assert!(Vietnamese.starts('đ'));
         assert!(Vietnamese.continues('\u{0301}'));
+    }
+
+    /// MF repro: "gìn" — Speak trước đây skip vì cổng `vi_word_is_parseable` gọi `split_onset`
+    /// trực tiếp (chưa có luật "gi" trước phụ âm) nên "gin" để vần "n" trông như không đọc được,
+    /// trong khi Sing đọc /zin/. Nay luật "gi" sống trong `split_onset` và MỘT parser duy nhất
+    /// (`word_to_syllable` trả Option) cho cả Speak lẫn Sing → Speak đọc "gìn" = /z i n/ như Sing.
+    #[test]
+    fn speak_reads_gin_like_sing() {
+        let (segs, words) = speak_words("gìn-giữ");
+        assert_eq!(
+            words,
+            vec!["gìn".to_string(), "giữ".to_string()],
+            "Speak phải đọc cả 'gìn' lẫn 'giữ', không skip 'gìn'"
+        );
+        // "gìn" = /z/ + i + n: nguyên âm vần "i" và coda "n" không mất.
+        let gin: Vec<&str> = segs.iter().take(3).map(|s| s.ipa.as_str()).collect();
+        assert_eq!(gin, vec!["z", "i", "n"], "gìn phải ra /z i n/");
+
+        // Sing đọc "gìn" cùng một cách: 1 âm tiết /z i n/ — hai đường không lệch.
+        use super::super::mandarin::MandarinLexicon;
+        use super::super::syllables::{lyrics_in, Lang};
+        let g2p = |_: &str, _: bool| Vec::<Segment>::new();
+        let zh = MandarinLexicon::new();
+        let sing = lyrics_in("gìn", &g2p, &zh, Lang::Vi);
+        assert_eq!(sing.len(), 1, "Sing phải có 1 âm tiết cho 'gìn'");
+        assert_eq!(sing[0].nucleus.ipa, "i", "Sing 'gìn' mất nguyên âm i");
+        assert_eq!(sing[0].coda.len(), 1, "Sing 'gìn' mất coda n");
+    }
+
+    /// MF repro: Speak không đoán mò từ không đọc được. "nh" (digraph đứng một mình, không đánh
+    /// vần được) và "ae" (cặp chữ không phải vần Việt) trước đây lọt qua cổng và ra /ɲa/ và /a/;
+    /// nay `word_to_syllable` trả None → skip, không segment đoán mò.
+    #[test]
+    fn speak_skips_unreadable_words() {
+        let (segs, words) = speak_words("nh");
+        assert!(words.is_empty(), "nh không được đoán /ɲa/: {:?}", words);
+        assert!(segs.is_empty(), "nh không được sinh segment đoán mò");
+
+        let (segs2, words2) = speak_words("ae");
+        assert!(words2.is_empty(), "ae không được đoán /a/: {:?}", words2);
+        assert!(segs2.is_empty(), "ae không được sinh segment đoán mò");
     }
 }
