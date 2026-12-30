@@ -511,9 +511,9 @@ fn split_rhyme(rhyme: &str) -> Option<(Vec<ViSegment>, ViSegment, Vec<ViSegment>
     }
 
     // Tách âm cuối (coda): (chữ coda, các IPA đoạn, có mũi, stop không bật hơi). "-ch" ra 2 đoạn:
-    // offglide /j/ + stop /k/ unreleased (bản ngữ: "bách" = /b a j k˭/); "-c" chỉ /k/ unreleased.
-    // Phụ âm tắc cuối -c -ch -p -t là UNRELEASED (không burst, không bật hơi), như stop không bật hơi
-    // của Mandarin và tense stop tiếng Hàn (IPA ˭); nasal (m n ng nh) và offglide không phải stop giữ nguyên.
+    // offglide /j/ + stop /k/ với release nhẹ (bản ngữ: "bách" = /b a j k˭/); "-c" chỉ /k/.
+    // Phụ âm tắc cuối -c -ch -p -t có release ngắn, không bật hơi như stop không bật hơi của Mandarin
+    // và tense stop tiếng Hàn (IPA ˭); nasal (m n ng nh) và offglide không phải stop giữ nguyên.
     let coda_patterns: &[(&str, &[&str], bool, bool)] = &[
         ("ch", &["j", "k"], false, true),
         ("ng", &["ŋ"], true, false),
@@ -533,16 +533,16 @@ fn split_rhyme(rhyme: &str) -> Option<(Vec<ViSegment>, ViSegment, Vec<ViSegment>
     let mut nasal_lead = None;
     let mut nucleus_str = r;
 
-    for &(pat, ipas, is_nasal, unreleased) in coda_patterns {
+    for &(pat, ipas, is_nasal, unaspirated) in coda_patterns {
         if r.len() > pat.len() && r.ends_with(pat) {
             let prefix = &r[..r.len() - pat.len()];
             // Không cắt nhầm nguyên âm đôi mở thành âm cuối
             if !matches!(r, "ia" | "ua" | "ưa" | "iê" | "yê" | "uy" | "uô" | "ươ") {
                 nucleus_str = prefix;
-                // Đoạn stop cuối unreleased (˭); offglide (/j/ của "-ch") không phải stop nên giữ nguyên.
+                // Stop cuối có release ngắn (˭); offglide (/j/ của "-ch") không phải stop nên giữ nguyên.
                 let last = ipas.len() - 1;
                 for (i, ipa) in ipas.iter().enumerate() {
-                    coda.push(if i == last && unreleased {
+                    coda.push(if i == last && unaspirated {
                         ViSegment::unaspirated(ipa)
                     } else {
                         ViSegment::new(ipa)
@@ -1438,36 +1438,36 @@ mod tests {
         assert_eq!(gi.nucleus.ipa, "i");
     }
 
-    /// MF-3 repro: phụ âm tắc cuối tiếng Việt -c -ch -p -t là UNRELEASED (không burst, không bật
-    /// hơi), như stop không bật hơi của Mandarin và tense stop của tiếng Hàn (IPA ˭). Chúng đang map
+    /// MF-3 repro: phụ âm tắc cuối tiếng Việt -c -ch -p -t có release ngắn, không bật hơi như stop
+    /// không bật hơi của Mandarin và tense stop của tiếng Hàn (IPA ˭). Chúng đang map
     /// bằng `ViSegment::new` → `aspirated: None` → planner cho stop released kèm gesture bật hơi, nên
     /// "bác" và "bách" đều hát ra "k" bật hơi. Phải mang `aspirated: Some(false)` để engine giữ lại
     /// phần release (kiểm qua flag điều khiển gesture, không chỉ qua IPA — cả trước và sau đều là "k").
     #[test]
-    fn final_stops_c_ch_p_t_are_unreleased() {
+    fn final_stops_c_ch_p_t_are_unaspirated() {
         // (word, expected coda IPA) covering all four final stops: -c -ch -p -t.
         for (word, ipa) in [("bác", "k"), ("bách", "k"), ("cáp", "p"), ("bát", "t")] {
             let s = must_parse(word);
             let coda = s.coda.last().expect("a final stop");
             assert_eq!(coda.ipa, ipa, "{word}: wrong coda");
-            assert_eq!(coda.aspirated, Some(false), "{word}: final stop must be unreleased (˭)");
+            assert_eq!(coda.aspirated, Some(false), "{word}: final stop must be unaspirated (˭)");
         }
     }
 
-    /// MF-3: "-ch" âm cuối ra offglide /j/ + stop unreleased /k˭/ (bản ngữ xác nhận: "bách" =
+    /// MF-3: "-ch" âm cuối ra offglide /j/ + stop có release ngắn /k˭/ (bản ngữ xác nhận: "bách" =
     /// /b a j k˭/, khác "bác" = /b a k˭/ chỉ ở offglide /j/). "-c" chỉ /k˭/, không có /j/.
     #[test]
-    fn ch_coda_has_j_offglide_before_unreleased_k() {
+    fn ch_coda_has_j_offglide_before_unaspirated_k() {
         let bach = must_parse("bách");
         assert_eq!(bach.coda.len(), 2, "bách coda must be j + k, got {} segment(s)", bach.coda.len());
         assert_eq!(bach.coda[0].ipa, "j", "bách offglide must be j");
         assert_eq!(bach.coda[1].ipa, "k", "bách final stop must be k");
-        assert_eq!(bach.coda[1].aspirated, Some(false), "bách final k must be unreleased");
+        assert_eq!(bach.coda[1].aspirated, Some(false), "bách final k must be unaspirated");
 
         let bac = must_parse("bác");
         assert_eq!(bac.coda.len(), 1, "bác coda must be just k, no j offglide");
         assert_eq!(bac.coda[0].ipa, "k");
-        assert_eq!(bac.coda[0].aspirated, Some(false), "bác final k must be unreleased");
+        assert_eq!(bac.coda[0].aspirated, Some(false), "bác final k must be unaspirated");
     }
 
     /// MF-3 repro: vần "uya" (kiểu "khuya") rơi vào fallback "a" → /xwa/, mất nguyên âm
