@@ -1,6 +1,8 @@
 //! Rising diphthongs (Mandarin's medials as one nucleus): sung, the glide is the last of the onset
 //! (done by the beat, short) and the second vowel holds from the beat; a held melisma continues the vowel, not the glide.
+use chimera::phonetics::planner::{PlanOptions, plan_utterance};
 use chimera::phonetics::sing::{SongOptions, SungNote, plan_song};
+use chimera::phonetics::syllables::Lang;
 use chimera::phonetics::{Segment, Syllable};
 
 fn vowels(nucleus: &str, beats: f64) -> Vec<(String, f64)> {
@@ -27,4 +29,20 @@ fn a_rising_diphthong_sings_a_short_glide_then_holds_its_vowel() {
     // a falling diphthong is the other way round: the first vowel holds
     let f = vowels("aɪ", 2.0);
     assert!(f[0].1 > f[1].1);
+}
+
+#[test]
+fn vietnamese_rising_nuclei_do_not_expand_in_other_speech_plans() {
+    for (ipa, parts) in [("iə", ["i", "ə"]), ("ɯə", ["ɯ", "ə"])] {
+        let input = [Segment::new(ipa)];
+        let english = plan_utterance(&input, &PlanOptions::default());
+        assert_eq!(english.segments.iter().map(|s| s.ipa.as_str()).collect::<Vec<_>>(), [ipa]);
+
+        let vietnamese = plan_utterance(&input, &PlanOptions { lang: Lang::Vi, ..Default::default() });
+        assert_eq!(
+            vietnamese.segments.iter().map(|s| s.ipa.as_str()).collect::<Vec<_>>(),
+            parts,
+            "{ipa} must expand for Vietnamese"
+        );
+    }
 }

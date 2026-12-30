@@ -152,14 +152,32 @@ pub fn expand(ipa: &str) -> Option<&'static [&'static str]> {
     })
 }
 
+pub fn expand_for_lang(ipa: &str, lang: super::syllables::Lang) -> Option<&'static [&'static str]> {
+    if lang != super::syllables::Lang::Vi && matches!(ipa, "iə" | "ɯə") {
+        return None;
+    }
+    expand(ipa)
+}
+
 /// A rising nucleus (a rising diphthong or a triphthong): its first part is a short glide.
 pub fn is_rising(ipa: &str) -> bool {
     matches!(ipa, "ia" | "iə" | "iɛ" | "iɑ" | "iʊ" | "ua" | "uo" | "uɑ" | "uə" | "ɯə" | "yɛ" | "uɔ" | "əɝ" | "aɝ" | "iaʊ" | "iəʊ" | "uaɪ" | "ueɪ" | "u̠a" | "u̠ɔ" | "u̠ɑ" | "u̠ə" | "u̠aɪ" | "u̠eɪ" | "iʊ̠" | "iaʊ̠" | "iəʊ̠")
 }
 
+pub fn is_rising_for_lang(ipa: &str, lang: super::syllables::Lang) -> bool {
+    if matches!(ipa, "iə" | "ɯə") {
+        return lang == super::syllables::Lang::Vi;
+    }
+    is_rising(ipa)
+}
+
 /// A rising nucleus's on-glide (its first part), sung short at the note's start.
 pub fn onglide(ipa: &str) -> Option<&'static str> {
     if is_rising(ipa) { expand(ipa).map(|p| p[0]) } else { None }
+}
+
+pub fn onglide_for_lang(ipa: &str, lang: super::syllables::Lang) -> Option<&'static str> {
+    if is_rising_for_lang(ipa, lang) { expand_for_lang(ipa, lang).map(|p| p[0]) } else { None }
 }
 
 /// The vowel a sung note holds: a falling diphthong's first part, a rising nucleus's second, else
@@ -171,10 +189,24 @@ pub fn held_vowel(ipa: &str) -> &str {
     }
 }
 
+pub fn held_vowel_for_lang(ipa: &str, lang: super::syllables::Lang) -> &str {
+    match expand_for_lang(ipa, lang) {
+        Some(p) if p.len() >= 2 => p[usize::from(is_rising_for_lang(ipa, lang))],
+        _ => ipa,
+    }
+}
+
 /// What a held note glides off to at its end: a falling diphthong's (or a triphthong's) last part.
 pub fn offglide(ipa: &str) -> Option<&'static str> {
     match expand(ipa) {
         Some(p) if p.len() == 3 || (p.len() == 2 && !is_rising(ipa)) => Some(p[p.len() - 1]),
+        _ => None,
+    }
+}
+
+pub fn offglide_for_lang(ipa: &str, lang: super::syllables::Lang) -> Option<&'static str> {
+    match expand_for_lang(ipa, lang) {
+        Some(p) if p.len() == 3 || (p.len() == 2 && !is_rising_for_lang(ipa, lang)) => Some(p[p.len() - 1]),
         _ => None,
     }
 }
@@ -474,10 +506,10 @@ pub fn plan_timed<'a>(input: impl Iterator<Item = TimedSegment<'a>>, o: &PlanOpt
     // expand diphthongs into two vowel targets sharing the duration
     let mut segs: SmallVec<[Seg; INLINE_SEGMENTS]> = SmallVec::new();
     for s in input {
-        if let Some(parts) = expand(s.ipa) {
+        if let Some(parts) = expand_for_lang(s.ipa, o.lang) {
             let base = s.dur;
             // shares of the duration: a falling diphthong 55/45, a rising one 30/70, a triphthong 25/45/30
-            let shares: &[f64] = match (parts.len(), is_rising(s.ipa)) {
+            let shares: &[f64] = match (parts.len(), is_rising_for_lang(s.ipa, o.lang)) {
                 (2, false) => &[0.55, 0.45],
                 (2, true) => &[0.3, 0.7],
                 (3, _) => &[0.25, 0.45, 0.3],
