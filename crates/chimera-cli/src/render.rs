@@ -627,13 +627,13 @@ pub fn notes(ctx: &Ctx, a: &[String]) -> Result<(), String> {
     let raw: Vec<[f64; 2]> = serde_json::from_value(j["notes"].clone()).map_err(|e| format!("notes: {e}"))?;
     // "syllables" sing what a language front end wrote; otherwise the lyrics go through the front
     // ends, Latin script read as "lang" ("en", the default, "tr", "es", "fi" or "vi"), with "dialect" for Spanish
-    let lang = match j.get("lang") {
+    let lang = match j.get("lang").filter(|lang| !lang.is_null()) {
         None => Lang::En,
         Some(l) => serde_json::from_value(l.clone()).map_err(|e| format!("lang: {e}"))?,
     };
     let syl: Vec<Syllable> = if j.get("syllables").is_some() {
-        // precomputed syllables carry their own sounds: `lang` and `dialect` are not read, so a
-        // file with "lang": "ko" (or null) renders as it did before Spanish existed
+        // precomputed syllables carry their own sounds; `lang` still scopes shared-IPA planning,
+        // but `dialect` is only used when lyrics are read by a front end
         serde_json::from_value(j["syllables"].clone()).map_err(|e| format!("syllables: {e}"))?
     } else {
         // the dialect field belongs to Spanish lyrics; an English notes file may carry one and

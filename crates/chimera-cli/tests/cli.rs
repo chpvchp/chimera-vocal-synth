@@ -567,12 +567,12 @@ fn the_cli_reads_spanish_lyrics_in_three_dialects() {
     assert!(std::fs::read(format!("{stem}.wav")).unwrap().starts_with(b"RIFF"));
 }
 
-/// Precomputed syllables already carry their sounds, so `lang` and `dialect` are lyrics-only.
-/// Main read neither; a file with `"lang": "ko"` (or null) renders there and must render here.
+/// Precomputed syllables carry their sounds, but their language still scopes shared-IPA planning.
+/// A null language keeps the English default, and dialect remains lyrics-only.
 #[test]
-fn render_notes_reads_lang_and_dialect_only_for_lyrics() {
+fn render_notes_uses_lang_for_precomputed_syllables() {
     let syllables = serde_json::json!([{ "text": "na", "onset": [{ "ipa": "n" }], "nucleus": { "ipa": "a" }, "coda": [] }]);
-    for (name, lang) in [("ko", serde_json::json!("ko")), ("null", serde_json::Value::Null)] {
+    for (name, lang) in [("vi", serde_json::json!("vi")), ("null", serde_json::Value::Null)] {
         let melody = tmp(&format!("melody-syllables-{name}.json"));
         let j = serde_json::json!({
             "bpm": 120, "t0": 0, "lang": lang, "dialect": "us",
