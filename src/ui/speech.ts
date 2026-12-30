@@ -91,7 +91,7 @@ export function transcribe(phrases: { segments: Segment[]; intonation?: string }
 export function speakPhrases(phrases: { segments: Segment[]; intonation?: "statement" | "question" | "flat"; pause?: number; words?: string[] }[], o: { body: BodyMix; rate: number; f0: number; englishSpeech?: boolean; lang?: Lang }): SpokenPlan {
   const plan = planPhrases(phrases, { ...o, t0: 0 });
   const id = engine.schedule({ gestures: plan.gestures.map((g: Gesture) => ({ ...g, targets: { ...g.targets } })), segments: plan.segments, end: plan.end });
-  current = { plan, offset: null, id, transcription: transcribe(phrases), words: wordSpans(phrases, plan) };
+  current = { plan, offset: null, id, transcription: transcribe(phrases), words: wordSpans(phrases, plan, o.lang) };
   for (const l of listeners) l(current);
   return current;
 }

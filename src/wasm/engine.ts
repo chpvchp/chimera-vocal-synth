@@ -230,8 +230,8 @@ export function planUtterance(segments: Segment[], options: PlanOptions): Plan {
 }
 
 /** How many planned segments each segment becomes (a diphthong is planned as its two vowels). */
-export function plannedCounts(ipa: string[]): number[] {
-  return call("plannedCounts", { ipa });
+export function plannedCounts(ipa: string[], lang: Lang = "en"): number[] {
+  return call("plannedCounts", { ipa, lang });
 }
 
 export function planPhrases(phrases: { segments: Segment[]; intonation?: "statement" | "question" | "flat"; pause?: number }[], options: PlanOptions): Plan {
