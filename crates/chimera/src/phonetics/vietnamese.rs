@@ -974,6 +974,15 @@ fn digit_words(digits: &str) -> String {
         .join(" ")
 }
 
+fn ascii_digit(c: char) -> Option<char> {
+    if c.is_ascii_digit() {
+        Some(c)
+    } else {
+        char::from_u32(u32::from(c).checked_sub(0xFF10)? + u32::from(b'0'))
+            .filter(char::is_ascii_digit)
+    }
+}
+
 /// Đổi các cụm chữ số trong văn bản thành lời tiếng Việt (tiền lệ Finnish/Turkish/English
 /// `expand_numbers`). '-' đứng một mình (không nằm sau chữ/chữ số) là dấu số âm → "âm" + số.
 fn expand_numbers(text: &str) -> String {
@@ -984,27 +993,30 @@ fn expand_numbers(text: &str) -> String {
         let c = chars[i];
         let neg = (c == '-' || c == '\u{2212}')
             && (i == 0 || !(chars[i - 1].is_alphabetic() || chars[i - 1].is_ascii_digit()))
-            && chars.get(i + 1).is_some_and(|&n| n.is_ascii_digit());
-        if neg || c.is_ascii_digit() {
+            && chars.get(i + 1).is_some_and(|&n| ascii_digit(n).is_some());
+        if neg || ascii_digit(c).is_some() {
             if neg {
                 i += 1;
                 out.push_str("âm");
             }
             let mut digits = String::new();
-            while i < chars.len() && chars[i].is_ascii_digit() {
-                digits.push(chars[i]);
+            while i < chars.len() {
+                let Some(digit) = ascii_digit(chars[i]) else { break };
+                digits.push(digit);
                 i += 1;
             }
             out.push(' ');
             out.push_str(&number_words(digits.parse::<u64>().unwrap_or(0)));
-            if i + 1 < chars.len() && chars[i] == ',' && chars[i + 1].is_ascii_digit() {
+            if i + 1 < chars.len() && chars[i] == ',' && ascii_digit(chars[i + 1]).is_some() {
                 i += 1;
-                let start = i;
-                while i < chars.len() && chars[i].is_ascii_digit() {
+                let mut fraction = String::new();
+                while i < chars.len() {
+                    let Some(digit) = ascii_digit(chars[i]) else { break };
+                    fraction.push(digit);
                     i += 1;
                 }
                 out.push_str(" phẩy ");
-                out.push_str(&digit_words(&chars[start..i].iter().collect::<String>()));
+                out.push_str(&digit_words(&fraction));
             }
             out.push(' ');
         } else {
@@ -1326,6 +1338,14 @@ mod tests {
             words,
             vec!["tôi", "có", "một", "trăm", "hai", "mươi", "ba", "con", "mèo"],
             "'123' phải đọc thành lời 'một trăm hai mươi ba', không drop"
+        );
+    }
+
+    #[test]
+    fn fullwidth_digits_are_read_as_numbers() {
+        assert_eq!(
+            speak_words("１２３").1,
+            vec!["một", "trăm", "hai", "mươi", "ba"]
         );
     }
 
