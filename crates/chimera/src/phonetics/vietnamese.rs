@@ -1,7 +1,7 @@
 use std::borrow::Cow;
 
 use super::syllables::{is_pinyin_only, FrontEnd};
-use super::{Bend, Edge, Intonation, Phrase, Segment, Syllable};
+use super::{Intonation, Phrase, Segment, Syllable};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Dialect {
@@ -56,23 +56,12 @@ impl ViSegment {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub struct PitchBend {
-    /// "start", "middle", hoặc "end"
-    pub at: &'static str,
-    /// Độ lệch cao độ tính bằng bán cung (semitones) so với nốt/pitch nền
-    pub semitones: f32,
-    /// Phần thời lượng của âm tiết mà điểm bẻ pitch tác động
-    pub len: f32,
-}
-
-#[derive(Debug, Clone, PartialEq)]
 pub struct ViSyllable {
     pub text: String,
     pub onset: Vec<ViSegment>,
     pub nucleus: ViSegment,
     pub coda: Vec<ViSegment>,
     pub tone: Tone,
-    pub pitch: Vec<PitchBend>,
     pub nasal_lead: Option<f32>, // mũi hoá phần cuối nguyên âm trước m/n/ng/nh
     pub word_end: bool,
     pub phrase_end: bool,
@@ -586,101 +575,17 @@ fn split_rhyme(rhyme: &str) -> Option<(Vec<ViSegment>, ViSegment, Vec<ViSegment>
 }
 
 // ==========================================
-// 4. BẢNG ĐƯỜNG CONG 6 THANH ĐIỆU (CHO SPEAK VÀ SING)
+// 4. ĐƯỜNG CAO ĐỘ 6 THANH ĐIỆU (CHO SPEAK)
 // ==========================================
-pub fn tone_to_pitch_bends(tone: Tone) -> Vec<PitchBend> {
-    match tone {
-        Tone::Ngang => vec![],
-        Tone::Huyen => vec![
-            PitchBend {
-                at: "start",
-                semitones: -1.5,
-                len: 0.4,
-            },
-            PitchBend {
-                at: "end",
-                semitones: -3.5,
-                len: 0.5,
-            },
-        ],
-        Tone::Sac => vec![
-            PitchBend {
-                at: "start",
-                semitones: 0.0,
-                len: 0.2,
-            },
-            PitchBend {
-                at: "end",
-                semitones: 4.5,
-                len: 0.45,
-            },
-        ],
-        Tone::Hoi => vec![
-            PitchBend {
-                at: "start",
-                semitones: 0.0,
-                len: 0.2,
-            },
-            PitchBend {
-                at: "middle",
-                semitones: -4.0,
-                len: 0.5,
-            },
-            PitchBend {
-                at: "end",
-                semitones: -1.0,
-                len: 0.3,
-            },
-        ],
-        Tone::Nga => vec![
-            PitchBend {
-                at: "start",
-                semitones: 0.0,
-                len: 0.2,
-            },
-            PitchBend {
-                at: "middle",
-                semitones: -1.5,
-                len: 0.25,
-            },
-            PitchBend {
-                at: "end",
-                semitones: 5.0,
-                len: 0.35,
-            },
-        ],
-        Tone::Nang => vec![
-            PitchBend {
-                at: "start",
-                semitones: -2.0,
-                len: 0.2,
-            },
-            PitchBend {
-                at: "end",
-                semitones: -5.5,
-                len: 0.3,
-            },
-        ],
-    }
-}
-
 fn tone_pitch_points(tone: Tone) -> Vec<[f64; 2]> {
-    let bends = tone_to_pitch_bends(tone);
-    if bends.is_empty() {
-        return vec![[0.0, 0.0], [1.0, 0.0]];
+    match tone {
+        Tone::Ngang => vec![[0.0, 0.0], [1.0, 0.0]],
+        Tone::Huyen => vec![[0.0, -1.5], [1.0, -3.5]],
+        Tone::Sac => vec![[0.0, 0.0], [1.0, 4.5]],
+        Tone::Hoi => vec![[0.0, 0.0], [0.5, -4.0], [1.0, -1.0]],
+        Tone::Nga => vec![[0.0, 0.0], [0.5, -1.5], [1.0, 5.0]],
+        Tone::Nang => vec![[0.0, -2.0], [1.0, -5.5]],
     }
-    bends
-        .iter()
-        .map(|bend| {
-            let at = match bend.at {
-                "start" => 0.0,
-                "middle" => 0.5,
-                "end" => 1.0,
-                _ => unreachable!("tone bend positions are defined locally"),
-            };
-            [at, f64::from(bend.semitones)]
-        })
-        .collect()
 }
 
 // ==========================================
@@ -714,7 +619,6 @@ pub fn word_to_syllable(
         coda,
         tone,
         // SF-6: Sing flat theo Mandarin — note/melody quyết định cao độ, tone chỉ vẽ trong Speak.
-        pitch: vec![],
         nasal_lead,
         word_end,
         phrase_end,
@@ -813,21 +717,6 @@ impl FrontEnd for Vietnamese {
                 word_end: s.word_end,
                 phrase_end: s.phrase_end,
                 nasal_lead: s.nasal_lead.map(f64::from),
-                pitch: s
-                    .pitch
-                    .iter()
-                    .map(|bend| Bend {
-                        at: match bend.at {
-                            "start" => Edge::Start,
-                            "middle" => Edge::Middle,
-                            "end" => Edge::End,
-                            _ => unreachable!("tone bend positions are defined locally"),
-                        },
-                        len: f64::from(bend.len),
-                        max: f64::from(bend.len),
-                        st: f64::from(bend.semitones),
-                    })
-                    .collect(),
                 ..Default::default()
             });
         }
