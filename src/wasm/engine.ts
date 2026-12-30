@@ -242,7 +242,7 @@ export function planSong(notes: SungNote[], options: { body: BodyMix; bpm: numbe
   return call("planSong", { notes, options });
 }
 
-export function planNoteOn(syl: Syllable, midi: number, options: { body: BodyMix; vibrato: number; tag: number; legatoFrom?: { syl: Syllable; midi: number } }): Gesture[] {
+export function planNoteOn(syl: Syllable, midi: number, options: { body: BodyMix; vibrato: number; tag: number; lang?: Lang; legatoFrom?: { syl: Syllable; midi: number } }): Gesture[] {
   return call("planNoteOn", { syl, midi, options });
 }
 
@@ -250,8 +250,8 @@ export function planMelisma(midi: number, options: { vibrato: number; tag: numbe
   return call("planMelisma", { midi, options });
 }
 
-export function planNoteOff(syl: Syllable, midi: number, body: BodyMix): Gesture[] {
-  return call("planNoteOff", { syl, midi, body });
+export function planNoteOff(syl: Syllable, midi: number, body: BodyMix, lang: Lang = "en"): Gesture[] {
+  return call("planNoteOff", { syl, midi, body, lang });
 }
 
 /** Smooth activation 0..1..0 with cosine ramps (for drawing the score; the engine's own blend uses its Rust twin). */

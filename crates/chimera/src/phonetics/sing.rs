@@ -18,7 +18,7 @@
 
 use super::inventory::phoneme;
 use crate::anatomy::human::{ArticKey, BodyMix};
-use super::planner::{EXHALE_LABEL, PlanOptions, TimedSegment, held_vowel, held_vowel_for_lang, offglide, offglide_for_lang, onglide, onglide_for_lang, plan_timed, plan_utterance, vowel_artic};
+use super::planner::{EXHALE_LABEL, PlanOptions, TimedSegment, held_vowel_for_lang, offglide_for_lang, onglide_for_lang, plan_timed, plan_utterance, vowel_artic};
 use super::syllables::Lang;
 use super::{Bend, Edge, Intonation, Plan, PlannedSegment, Segment, Syllable};
 use crate::control::score::{ControlKey, Gesture, Label, Targets};
@@ -338,7 +338,7 @@ pub fn plan_song(notes: &[SungNote], o: &SongOptions) -> Plan {
                 // the syllable whose coda this is decides (a melisma's coda is its parent's)
                 let lead = last_of_chain(notes, k).nasal_lead.unwrap_or(0.0);
                 if closing.is_some() {
-                    closing_spans.push((starts[k], starts[k] + vdur, lead, coda_approach(&coda[0].ipa, held_vowel(nuc), o.body)));
+                    closing_spans.push((starts[k], starts[k] + vdur, lead, coda_approach(&coda[0].ipa, held_vowel_for_lang(nuc, o.lang), o.body)));
                     if k == j && coda.len() == 1 {
                         final_coda = closure(&coda[0].ipa, o.body).map(|t| (starts[k] + vdur + total(&coda), t));
                     }
@@ -551,6 +551,7 @@ impl From<&Syllable> for LiveSyllable {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LiveNoteOn {
     pub body: BodyMix,
+    pub lang: Lang,
     pub vibrato: f64,
     pub tag: f64,
     /// the previous note of a legato pair: its syllable and MIDI note
@@ -577,8 +578,8 @@ fn live_nucleus_part<'a>(ipa: &'a str, dur: f64, hz: f64, syl: &LiveSyllable) ->
 
 /// What follows a held vowel: a falling diphthong's (or a triphthong's) glide at the note's pitch
 /// (a rising one already holds its vowel), and the coda.
-fn push_tail<'a>(out: &mut LiveSegments<'a>, syl: &'a LiveSyllable, body: BodyMix, hz: f64) {
-    if let Some(b) = offglide(syl.nucleus.as_str()) {
+fn push_tail<'a>(out: &mut LiveSegments<'a>, syl: &'a LiveSyllable, body: BodyMix, hz: f64, lang: Lang) {
+    if let Some(b) = offglide_for_lang(syl.nucleus.as_str(), lang) {
         out.push(live_nucleus_part(b, 0.07, hz, syl));
     }
     push_consonants(out, &syl.coda, body, 0.7);
@@ -592,17 +593,17 @@ pub fn plan_note_on_into(syl: &LiveSyllable, midi: f64, o: &LiveNoteOn, out: &mu
     let hz = midi_to_hz(midi);
     let mut segs = LiveSegments::new();
     if let Some((from, from_midi)) = &o.legato_from {
-        push_tail(&mut segs, from, o.body, midi_to_hz(*from_midi));
+        push_tail(&mut segs, from, o.body, midi_to_hz(*from_midi), o.lang);
     }
     push_consonants(&mut segs, &syl.onset, o.body, 0.7);
     let nucleus = syl.nucleus.as_str();
     // a rising nucleus's medial glide ends the onset
-    if let Some(a) = onglide(nucleus) {
+    if let Some(a) = onglide_for_lang(nucleus, o.lang) {
         segs.push(live_nucleus_part(a, MEDIAL_GLIDE, hz, syl));
     }
-    segs.push(live_nucleus_part(held_vowel(nucleus), HOLD, hz, syl));
+    segs.push(live_nucleus_part(held_vowel_for_lang(nucleus, o.lang), HOLD, hz, syl));
     let first = out.len();
-    let timing = plan_timed(segs.into_iter(), &PlanOptions { body: o.body, t0: LIVE_T0, f0: Some(hz), intonation: Some(Intonation::Flat), open_end: Some(true), ..Default::default() }, out, None);
+    let timing = plan_timed(segs.into_iter(), &PlanOptions { body: o.body, lang: o.lang, t0: LIVE_T0, f0: Some(hz), intonation: Some(Intonation::Flat), open_end: Some(true), ..Default::default() }, out, None);
     for g in &mut out[first..] {
         g.tag = Some(if g.targets.has(ControlKey::F0) { o.tag + 1.0 } else { o.tag });
     }
@@ -618,14 +619,14 @@ pub fn plan_melisma_into(midi: f64, o: &MelismaOptions, out: &mut Vec<Gesture>) 
 
 /// Key released: the diphthong's glide and the coda (release the note's tags first). Appends to
 /// `out`; nothing when the syllable ends on its vowel.
-pub fn plan_note_off_into(syl: &LiveSyllable, midi: f64, body: BodyMix, out: &mut Vec<Gesture>) {
+pub fn plan_note_off_into(syl: &LiveSyllable, midi: f64, body: BodyMix, lang: Lang, out: &mut Vec<Gesture>) {
     let hz = midi_to_hz(midi);
     let mut segs = LiveSegments::new();
-    push_tail(&mut segs, syl, body, hz);
+    push_tail(&mut segs, syl, body, hz, lang);
     if segs.is_empty() {
         return;
     }
-    plan_timed(segs.into_iter(), &PlanOptions { body, t0: LIVE_T0, f0: Some(hz), intonation: Some(Intonation::Flat), ..Default::default() }, out, None);
+    plan_timed(segs.into_iter(), &PlanOptions { body, lang, t0: LIVE_T0, f0: Some(hz), intonation: Some(Intonation::Flat), ..Default::default() }, out, None);
 }
 
 /// The previous note of a legato pair.
@@ -642,6 +643,8 @@ pub struct NoteOnOptions {
     pub body: BodyMix,
     pub vibrato: f64,
     pub tag: f64,
+    #[serde(default)]
+    pub lang: Lang,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub legato_from: Option<LegatoFrom>,
 }
@@ -650,7 +653,7 @@ pub struct NoteOnOptions {
 pub fn plan_note_on(syl: &Syllable, midi: f64, o: &NoteOnOptions) -> Vec<Gesture> {
     let mut out = Vec::new();
     let legato_from = o.legato_from.as_ref().map(|l| (LiveSyllable::from(&l.syl), l.midi));
-    plan_note_on_into(&syl.into(), midi, &LiveNoteOn { body: o.body, vibrato: o.vibrato, tag: o.tag, legato_from }, &mut out);
+    plan_note_on_into(&syl.into(), midi, &LiveNoteOn { body: o.body, lang: o.lang, vibrato: o.vibrato, tag: o.tag, legato_from }, &mut out);
     out
 }
 
@@ -670,7 +673,11 @@ pub fn plan_melisma(midi: f64, o: &MelismaOptions) -> Vec<Gesture> {
 
 /// [`plan_note_off_into`] over a [`Syllable`].
 pub fn plan_note_off(syl: &Syllable, midi: f64, body: BodyMix) -> Vec<Gesture> {
+    plan_note_off_for_lang(syl, midi, body, Lang::En)
+}
+
+pub fn plan_note_off_for_lang(syl: &Syllable, midi: f64, body: BodyMix, lang: Lang) -> Vec<Gesture> {
     let mut out = Vec::new();
-    plan_note_off_into(&syl.into(), midi, body, &mut out);
+    plan_note_off_into(&syl.into(), midi, body, lang, &mut out);
     out
 }

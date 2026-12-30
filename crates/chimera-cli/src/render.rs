@@ -448,6 +448,7 @@ pub fn song(ctx: &Ctx, a: &[String]) -> Result<(), String> {
                         body: body_name.into(),
                         vibrato: 35.0,
                         tag,
+                        lang: Default::default(),
                         legato_from,
                     },
                 ));

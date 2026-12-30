@@ -1,7 +1,7 @@
 //! Rising diphthongs (Mandarin's medials as one nucleus): sung, the glide is the last of the onset
 //! (done by the beat, short) and the second vowel holds from the beat; a held melisma continues the vowel, not the glide.
 use chimera::phonetics::planner::{PlanOptions, plan_utterance};
-use chimera::phonetics::sing::{SongOptions, SungNote, plan_song};
+use chimera::phonetics::sing::{NoteOnOptions, SongOptions, SungNote, plan_note_on, plan_song};
 use chimera::phonetics::syllables::Lang;
 use chimera::phonetics::{Segment, Syllable};
 
@@ -63,4 +63,12 @@ fn timed_notes_expand_vietnamese_rising_nuclei_only_for_vi() {
             vietnamese.segments.iter().filter(|s| s.kind == "vowel").map(|s| s.ipa.as_str()).collect::<Vec<_>>(),
             ["i", "ə"]
         );
+}
+
+#[test]
+fn live_notes_use_the_selected_language_for_vietnamese_rising_nuclei() {
+    let syllable = Syllable { text: "x".into(), onset: vec![Segment::new("x")], nucleus: Segment::new("iə"), word_end: true, ..Default::default() };
+    let english = plan_note_on(&syllable, 57.0, &NoteOnOptions { body: "male".into(), vibrato: 0.0, tag: 1.0, lang: Lang::En, legato_from: None });
+    let vietnamese = plan_note_on(&syllable, 57.0, &NoteOnOptions { body: "male".into(), vibrato: 0.0, tag: 1.0, lang: Lang::Vi, legato_from: None });
+    assert_ne!(english, vietnamese, "live notes must not apply a Vietnamese glide under English");
 }
