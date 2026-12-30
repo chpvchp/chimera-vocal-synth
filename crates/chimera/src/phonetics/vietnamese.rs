@@ -1006,7 +1006,10 @@ fn expand_numbers(text: &str) -> String {
                 i += 1;
             }
             out.push(' ');
-            out.push_str(&number_words(digits.parse::<u64>().unwrap_or(0)));
+            let whole = digits
+                .parse::<u64>()
+                .map_or_else(|_| digit_words(&digits), number_words);
+            out.push_str(&whole);
             if i + 1 < chars.len() && chars[i] == ',' && ascii_digit(chars[i + 1]).is_some() {
                 i += 1;
                 let mut fraction = String::new();
@@ -1346,6 +1349,17 @@ mod tests {
         assert_eq!(
             speak_words("１２３").1,
             vec!["một", "trăm", "hai", "mươi", "ba"]
+        );
+    }
+
+    #[test]
+    fn integers_beyond_u64_are_read_digit_by_digit() {
+        assert_eq!(
+            speak_words("18446744073709551616").1,
+            vec![
+                "một", "tám", "bốn", "bốn", "sáu", "bảy", "bốn", "bốn", "không", "bảy", "ba",
+                "bảy", "không", "chín", "năm", "năm", "một", "sáu", "một", "sáu",
+            ]
         );
     }
 
