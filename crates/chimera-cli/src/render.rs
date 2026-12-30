@@ -626,15 +626,15 @@ pub fn notes(ctx: &Ctx, a: &[String]) -> Result<(), String> {
     let raw: Vec<[f64; 2]> = serde_json::from_value(j["notes"].clone()).map_err(|e| format!("notes: {e}"))?;
     // "syllables" sing what a language front end wrote; otherwise the lyrics go through the front
     // ends, Latin script read as "lang" ("en", the default, "tr", "es", "fi" or "vi"), with "dialect" for Spanish
+    let lang = match j.get("lang") {
+        None => Lang::En,
+        Some(l) => serde_json::from_value(l.clone()).map_err(|e| format!("lang: {e}"))?,
+    };
     let syl: Vec<Syllable> = if j.get("syllables").is_some() {
         // precomputed syllables carry their own sounds: `lang` and `dialect` are not read, so a
         // file with "lang": "ko" (or null) renders as it did before Spanish existed
         serde_json::from_value(j["syllables"].clone()).map_err(|e| format!("syllables: {e}"))?
     } else {
-        let lang = match j.get("lang") {
-            None => Lang::En,
-            Some(l) => serde_json::from_value(l.clone()).map_err(|e| format!("lang: {e}"))?,
-        };
         // the dialect field belongs to Spanish lyrics; an English notes file may carry one and
         // must render as it did on main
         let dialect = match j.get("dialect").filter(|_| lang == Lang::Es) {
@@ -669,7 +669,7 @@ pub fn notes(ctx: &Ctx, a: &[String]) -> Result<(), String> {
         if phrase.is_empty() {
             return;
         }
-        let plan = plan_song(phrase, &SongOptions { body: body_name.into(), bpm, t0: start, vibrato, ..Default::default() });
+        let plan = plan_song(phrase, &SongOptions { body: body_name.into(), bpm, lang, t0: start, vibrato, ..Default::default() });
         v.schedule(&plan.gestures);
         *end = js_max(*end, plan.end);
         phrase.clear();

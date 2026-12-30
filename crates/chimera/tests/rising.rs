@@ -46,3 +46,21 @@ fn vietnamese_rising_nuclei_do_not_expand_in_other_speech_plans() {
         );
     }
 }
+
+#[test]
+fn timed_notes_expand_vietnamese_rising_nuclei_only_for_vi() {
+        let syllable = Syllable { text: "x".into(), onset: vec![Segment::new("x")], nucleus: Segment::new("iə"), word_end: true, ..Default::default() };
+        let notes = [SungNote { midi: 57.0, beats: 2.0, syl: syllable }];
+        let english = plan_song(&notes, &SongOptions { body: "male".into(), bpm: 60.0, t0: 0.5, ..Default::default() });
+        assert_ne!(
+            english.segments.iter().filter(|s| s.kind == "vowel").map(|s| s.ipa.as_str()).collect::<Vec<_>>(),
+            ["i", "ə"],
+            "English must not get a Vietnamese expansion"
+        );
+
+        let vietnamese = plan_song(&notes, &SongOptions { body: "male".into(), bpm: 60.0, t0: 0.5, lang: Lang::Vi, ..Default::default() });
+        assert_eq!(
+            vietnamese.segments.iter().filter(|s| s.kind == "vowel").map(|s| s.ipa.as_str()).collect::<Vec<_>>(),
+            ["i", "ə"]
+        );
+}
