@@ -103,12 +103,12 @@ export function transcribe(phrases: { segments: Segment[]; intonation?: string }
 }
 
 export function speakPhrases(phrases: { segments: Segment[]; intonation?: "statement" | "question" | "flat"; pause?: number; words?: string[] }[], o: { body: BodyMix; rate: number; f0: number; englishSpeech?: boolean; lang?: Lang }): SpokenPlan {
-  return playPlan(phrases, planPhrases(phrases, { ...o, t0: 0 }));
+  return playPlan(phrases, planPhrases(phrases, { ...o, t0: 0 }), o.lang ?? "en");
 }
 
-function playPlan(phrases: { segments: Segment[]; intonation?: string; words?: string[] }[], plan: Plan): SpokenPlan {
+function playPlan(phrases: { segments: Segment[]; intonation?: string; words?: string[] }[], plan: Plan, lang: Lang): SpokenPlan {
   const id = engine.schedule({ gestures: plan.gestures.map((g: Gesture) => ({ ...g, targets: { ...g.targets } })), segments: plan.segments, end: plan.end });
-  current = { plan, offset: null, id, transcription: transcribe(phrases), words: wordSpans(phrases, plan, o.lang) };
+  current = { plan, offset: null, id, transcription: transcribe(phrases), words: wordSpans(phrases, plan, lang) };
   for (const l of listeners) l(current);
   return current;
 }
@@ -140,7 +140,7 @@ export async function speakText(text: string, o: { ipa: boolean; california?: bo
     // California reads English text on its own; text with Mandarin in it keeps the mixed reader
     if (o.california && readAsEnglish(text, lang, o.ipa)) {
       const [spoken, plan] = g2p.readCalifornia(text, { body: o.body, f0: o.f0, rate: o.rate, t0: 0 });
-      return spoken.length ? playPlan(spoken, plan) : null;
+      return spoken.length ? playPlan(spoken, plan, lang) : null;
     }
     phrases = readText(text, lang, o.dialect);
   }
