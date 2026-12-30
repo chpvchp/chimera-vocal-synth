@@ -379,3 +379,21 @@ fn pinyin_under_vi_routes_to_mandarin() {
     assert_eq!(ma.len(), 1, "{ma:?}");
     assert!(ma[0].tone.is_none(), "Vietnamese must keep its own word, not route to Mandarin");
 }
+
+#[test]
+fn hyphenated_vietnamese_and_pinyin_route_by_part() {
+    use chimera::phonetics::mandarin::MandarinLexicon;
+    use chimera::phonetics::syllables::{Lang, lyrics_in};
+
+    let g2p = |_: &str, _: bool| Vec::<Segment>::new();
+    let zh = MandarinLexicon::new();
+    let sung = lyrics_in("chào-nǐ", &g2p, &zh, Lang::Vi);
+
+    assert_eq!(sung.len(), 2, "{sung:?}");
+    assert_eq!(sung[0].text, "chào");
+    assert!(sung[0].tone.is_none(), "chào must stay Vietnamese");
+    assert!(!sung[0].word_end, "hyphenated parts remain one written word");
+    assert_eq!(sung[1].text, "nǐ");
+    assert_eq!(sung[1].tone, Some(3), "nǐ must route to Pinyin");
+    assert!(sung[1].word_end);
+}

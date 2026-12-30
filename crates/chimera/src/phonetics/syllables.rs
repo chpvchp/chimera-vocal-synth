@@ -562,6 +562,39 @@ pub fn lyrics_in(text: &str, g2p: &impl WordSource, zh: &MandarinLexicon, lang: 
         }
         // Vietnamese before pinyin: "chào", "mà" are both, and the selected language wins. A word
         // carrying a pinyin-only tone mark ("nǐ") is declined by Vietnamese, so it stays pinyin.
-        Lang::Vi => read_lyrics(text, &[&Vietnamese, &Pinyin, &Korean, &Russian, &Japanese, &Mandarin(zh)]),
+        Lang::Vi => {
+            let front_ends: [&dyn FrontEnd; 6] = [&Vietnamese, &Pinyin, &Korean, &Russian, &Japanese, &Mandarin(zh)];
+            read_vietnamese_lyrics(text, &front_ends)
+        }
     }
+}
+
+fn is_vietnamese_router_char(c: char) -> bool {
+    c.is_alphanumeric()
+        || is_pinyin_only(c)
+        || matches!(c as u32, 0x0300..=0x036F)
+}
+
+fn read_vietnamese_lyrics(text: &str, front_ends: &[&dyn FrontEnd]) -> Vec<Syllable> {
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = Vec::new();
+    let mut start = 0;
+
+    for i in 0..chars.len() {
+        if chars[i] == '-'
+            && i > start
+            && i + 1 < chars.len()
+            && is_vietnamese_router_char(chars[i - 1])
+            && is_vietnamese_router_char(chars[i + 1])
+        {
+            out.extend(read_lyrics(&chars[start..i].iter().collect::<String>(), front_ends));
+            if let Some(last) = out.last_mut() {
+                last.word_end = false;
+            }
+            start = i + 1;
+        }
+    }
+
+    out.extend(read_lyrics(&chars[start..].iter().collect::<String>(), front_ends));
+    out
 }
