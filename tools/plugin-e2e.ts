@@ -415,20 +415,52 @@ try {
   const slow = await planEnd();
   await page.getByRole("slider", { name: /rate/i }).first().press("End");
   await until("a faster rate replans the lines", async () => (await planEnd()) < slow);
+  const voice = page.getByRole("combobox", { name: "Voice", exact: true });
+  const hasContact = () => page.evaluate(async () => {
+    const { plan } = await fetch("/speech/0").then((r) => r.json());
+    return plan.gestures.some((g: { targets: { contact?: number } }) => (g.targets.contact ?? 0) > 0);
+  });
+  check("a new plugin project starts on CHIMERA", (await voice.inputValue()) === "default" && !(await hasContact()));
+  const listed = await voice.locator("option").evaluateAll((os) => (os as HTMLOptionElement[]).map((o) => o.value));
+  check("the menu has the two readings, and no preset the bridge can't carry", JSON.stringify(listed) === '["default","california"]', listed);
+  const tone = await params();
+  await voice.selectOption("california");
+  await until("California replans the voice in Rust", async () => (await state()).settings.speech.california && await hasContact());
+  check("the voice switch keeps the next line", (await nextLine()) === place);
+  await voice.selectOption("default");
+  await until("the default voice takes it off again", async () => !(await state()).settings.speech.california && !(await hasContact()));
+  await voice.selectOption("california");
+  await until("and back on", async () => (await state()).settings.speech.california && await hasContact());
+  const toneNow = await params();
+  const moved = Object.keys(tone).filter((k) => toneNow[k] !== tone[k]).map((k) => `${k} ${tone[k]} -> ${toneNow[k]}`);
+  check("the Voice menu writes no host parameter", moved.length === 0, { moved, sent: await page.evaluate(() => (window as never as { __sent: string[] }).__sent.slice(-8)) });
   await page.getByRole("button", { name: "Text is IPA" }).click();
   await page.getByRole("textbox", { name: "IPA to speak" }).fill("ˈhɛloʊ");
+  check("IPA is not offered California", (await voice.inputValue()) === "default" && (await voice.locator("option[value=california]").isDisabled()));
   await until("IPA is said as written", async () => (await page.locator(".say-line").count()) === 1 && (await state()).settings.speech.ipa === true);
   await page.getByRole("button", { name: "Text is IPA" }).click();
   await until("back to text", async () => (await state()).settings.speech.ipa === false);
+  await until("the text voice survives an IPA detour", async () => (await voice.inputValue()) === "california");
+  // Rust reads any text as English, so the accent stays on (the website gives this to another reader)
+  await say.fill("Say 你好 to them.");
+  await until("text with Han in it keeps California, as Rust reads it", async () => (await state()).settings.speech.text.includes("你好") && (await hasContact()) && (await voice.inputValue()) === "california");
   await say.fill("Saved with the project.");
   await until("the text is in the project's state", async () => (await state()).settings.speech.text === "Saved with the project.");
   // restored projects bring their text
   const project = (await state()).settings;
+  const savedReading = JSON.stringify(project);
   project.speech = { text: "From a restored project.", ipa: false, rate: 1, startLine: 0 };
   await host("restore", JSON.stringify(project));
   await until("a restore brings its text", async () => (await say.inputValue()) === "From a restored project." && (await page.locator(".say-line").first().textContent()) === "From a restored project.");
+  await until("projects without a voice field restore CHIMERA", async () =>
+    (await voice.inputValue()) === "default" && !(await hasContact()));
+  await host("restore", savedReading);
+  await until("the saved project restores the California reading in the editor and the voice", async () =>
+    (await say.inputValue()) === "Saved with the project." &&
+    (await voice.inputValue()) === "california" && await hasContact());
   await page.getByRole("radio", { name: new RegExp(`^${modeBefore}$`, "i") }).click();
   await until("and out of Speak again", async () => (await state()).settings.mode === modeBefore);
+  check("the Voice menu is Speak's alone", (await voice.count()) === 0);
 
   // ---- Beatbox: the pattern follows the host, and notes are pads or a hum
   const jawBeforeBeatbox = (await params()).jaw;

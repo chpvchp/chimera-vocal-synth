@@ -6,9 +6,10 @@ import { NEUTRAL, restTip, type HumanArtic } from "../wasm/engine.ts";
 import { defaultF0, PRESETS, sameBody, type BodyMix } from "./body.ts";
 import { creatureById } from "../wasm/engine.ts";
 import type { ParamDef } from "../wasm/types.ts";
+import type { BodyName } from "../worklet/protocol.ts";
 import { BEAT_PRESETS, BASS_NOTE, beatReady, parseBeat, type BeatStep } from "../wasm/engine.ts";
 import { singNoteOn, singNoteOff, stopSinging } from "./singing.ts";
-import { stopSpeaking, cutSpeech } from "./speech.ts";
+import { stopSpeaking, cutSpeech, useSpeech } from "./speech.ts";
 import { connectMidi, disconnectMidi, type MidiStatus } from "./midi.ts";
 
 export type Mode = "play" | "speak" | "sing" | "bestiary" | "beatbox";
@@ -45,6 +46,8 @@ interface State {
   overloaded: boolean;
   /** the body shown; while the body pad is dragged it runs ahead of the voice (see previewBody) */
   body: BodyMix;
+  /** a voice preset's register (the keys' range, a demo song's octave, the default pitch), or null for the body's own */
+  register: BodyName | null;
   source: VoiceSource;
   artic: HumanArtic;
   tipFree: boolean;
@@ -79,8 +82,8 @@ interface State {
   beatHit: (id: string) => void;
   setMic: (on: boolean) => void;
   start: () => Promise<void>;
-  /** switch the voice to this body (rebuilds its airway) */
-  setBody: (b: BodyMix) => void;
+  /** switch the voice to this body (rebuilds its airway), in its own register or a preset's */
+  setBody: (b: BodyMix, register?: BodyName | null) => void;
   /** show this body without rebuilding the voice yet (a drag in progress; setBody commits it) */
   previewBody: (b: BodyMix) => void;
   setSource: (v: Partial<VoiceSource>) => void;
@@ -163,6 +166,7 @@ export const useStore = create<State>((set, get) => ({
   lightAudio: false,
   overloaded: false,
   body: PRESETS.male,
+  register: null,
   source: { ...DEFAULT_SOURCE },
   artic: (() => {
     const tip = restTip(NEUTRAL.jaw, NEUTRAL.tbX, NEUTRAL.tbY);
@@ -198,6 +202,8 @@ export const useStore = create<State>((set, get) => ({
     }
     // speech belongs to Speak: under a creature the human clock stops and it would resume later
     if (prev === "speak" || m === "bestiary") stopSpeaking();
+    // the listening link's English was for that visit: coming back, Speak is in the player's language
+    if (prev === "speak") useSpeech.setState({ openInEnglish: false });
     if ((prev === "bestiary") !== (m === "bestiary")) {
       // a sustain belongs to the voice it was started on
       set({ hold: false });
@@ -322,15 +328,17 @@ export const useStore = create<State>((set, get) => ({
     })();
     return startPromise;
   },
-  setBody: (b) => {
+  setBody: (b, register = null) => {
     session++;
     // the new voice starts without the old one's score: a sung note would hang
     if (get().mode === "sing") stopSinging();
-    const f0 = defaultF0(b);
+    const f0 = defaultF0(register ? PRESETS[register] : b);
     // nor does speech carry over (and the new voice's clock starts again from zero)
     if (get().mode === "speak") stopSpeaking();
-    set((s) => ({ body: b, source: { ...s.source, f0 } }));
+    set((s) => ({ body: b, register, source: { ...s.source, f0 } }));
     engine.setBody(b);
+    // the engine starts a new voice at its body's own pitch
+    if (register) engine.setSource({ f0 });
   },
   previewBody: (b) => set({ body: b }),
   setSource: (v) => {
