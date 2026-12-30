@@ -397,3 +397,14 @@ fn hyphenated_vietnamese_and_pinyin_route_by_part() {
     assert_eq!(sung[1].tone, Some(3), "nǐ must route to Pinyin");
     assert!(sung[1].word_end);
 }
+
+#[test]
+fn multiplication_sign_does_not_join_vietnamese_lyrics() {
+    use chimera::phonetics::mandarin::MandarinLexicon;
+    use chimera::phonetics::syllables::{Lang, lyrics_in};
+
+    let g2p = |_: &str, _: bool| Vec::<Segment>::new();
+    let sung = lyrics_in("chào×bạn", &g2p, &MandarinLexicon::new(), Lang::Vi);
+    assert_eq!(sung.len(), 2, "{sung:?}");
+    assert_eq!(sung.iter().map(|s| s.text.as_str()).collect::<Vec<_>>(), ["chào", "bạn"]);
+}

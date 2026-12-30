@@ -737,7 +737,8 @@ fn to_engine_seg(v: &ViSegment) -> Segment {
 
 fn is_vi_letter(c: char) -> bool {
     c.is_ascii_alphabetic()
-        || matches!(
+        || (c.is_alphabetic()
+            && matches!(
             c,
             '\u{00C0}'..='\u{00FF}'
                 | '\u{0102}'..='\u{0103}'
@@ -747,7 +748,7 @@ fn is_vi_letter(c: char) -> bool {
                 | '\u{01A0}'..='\u{01A1}'
                 | '\u{01AF}'..='\u{01B0}'
                 | '\u{1EA0}'..='\u{1EF9}'
-        )
+            ))
 }
 
 /// The base vowels a tone-free (cleaned) Vietnamese rhyme can start with; any other Vietnamese
@@ -1413,6 +1414,7 @@ mod tests {
         assert!(!Vietnamese.starts('あ'));
         assert!(Vietnamese.starts('đ'));
         assert!(Vietnamese.continues('\u{0301}'));
+        assert!(!is_vi_letter('×'));
     }
 
     /// MF repro: "gìn" — Speak trước đây skip vì cổng `vi_word_is_parseable` gọi `split_onset`
