@@ -966,6 +966,14 @@ fn number_words(n: u64) -> String {
     vi_below_thousand(n)
 }
 
+fn digit_words(digits: &str) -> String {
+    digits
+        .chars()
+        .filter_map(|c| c.to_digit(10).map(|d| VI_ONES[d as usize]))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 /// Đổi các cụm chữ số trong văn bản thành lời tiếng Việt (tiền lệ Finnish/Turkish/English
 /// `expand_numbers`). '-' đứng một mình (không nằm sau chữ/chữ số) là dấu số âm → "âm" + số.
 fn expand_numbers(text: &str) -> String {
@@ -989,6 +997,15 @@ fn expand_numbers(text: &str) -> String {
             }
             out.push(' ');
             out.push_str(&number_words(digits.parse::<u64>().unwrap_or(0)));
+            if i + 1 < chars.len() && chars[i] == ',' && chars[i + 1].is_ascii_digit() {
+                i += 1;
+                let start = i;
+                while i < chars.len() && chars[i].is_ascii_digit() {
+                    i += 1;
+                }
+                out.push_str(" phẩy ");
+                out.push_str(&digit_words(&chars[start..i].iter().collect::<String>()));
+            }
             out.push(' ');
         } else {
             out.push(c);
@@ -1309,6 +1326,14 @@ mod tests {
             words,
             vec!["tôi", "có", "một", "trăm", "hai", "mươi", "ba", "con", "mèo"],
             "'123' phải đọc thành lời 'một trăm hai mươi ba', không drop"
+        );
+    }
+
+    #[test]
+    fn decimal_comma_preserves_fractional_zeroes() {
+        assert_eq!(
+            speak_words("3,05").1,
+            vec!["ba", "phẩy", "không", "năm"]
         );
     }
 
