@@ -724,7 +724,12 @@ impl FrontEnd for Vietnamese {
     }
 
     fn continues(&self, c: char) -> bool {
-        is_vi_letter(c) || is_vi_combining_mark(c) || c == '-' || c == '\'' || is_pinyin_only(c)
+        is_vi_letter(c)
+            || is_vi_combining_mark(c)
+            || c == '-'
+            || c == '\''
+            || c.is_ascii_digit()
+            || is_pinyin_only(c)
     }
 
     fn claims(&self, word: &str) -> bool {
@@ -736,7 +741,7 @@ impl FrontEnd for Vietnamese {
         // Vietnamese letters, so Vietnamese still claims them under VI — "dìdi", "xuéxiào",
         // "shàngkè" read as Vietnamese (one syllable each), not two Mandarin syllables. Telling
         // them apart needs a dictionary the router lacks; accepted trade-off (MF-4).
-        !word.chars().any(|c| is_pinyin_only(c) && !is_vi_letter(c))
+        !word.chars().any(|c| c.is_ascii_digit() || (is_pinyin_only(c) && !is_vi_letter(c)))
     }
 
     fn word(&self, tok: &str) -> Vec<Syllable> {

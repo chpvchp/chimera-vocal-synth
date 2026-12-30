@@ -364,6 +364,15 @@ fn pinyin_under_vi_routes_to_mandarin() {
         assert_eq!(vi, lyrics_in("nǐ hǎo 你", &g2p, &zh, lang), "VI differs from {name}");
     }
 
+    let numbered = lyrics_in("ni3 hao3 你", &g2p, &zh, Lang::Vi);
+    assert_eq!(numbered.len(), 3, "VI must route numbered pinyin to Pinyin, got {numbered:?}");
+    for (lang, name) in [(Lang::En, "En"), (Lang::Tr, "Tr"), (Lang::Es, "Es"), (Lang::Fi, "Fi")] {
+        assert_eq!(numbered, lyrics_in("ni3 hao3 你", &g2p, &zh, lang), "VI differs from {name}");
+    }
+
+    let hyphenated = lyrics_in("ni3-hao3", &g2p, &zh, Lang::Vi);
+    assert_eq!(hyphenated.len(), 2, "VI must route hyphenated numbered pinyin, got {hyphenated:?}");
+
     // A word that is both Vietnamese and valid pinyin ("mà" = ma4) stays Vietnamese's: the
     // Vietnamese front end sets no Mandarin tone (it draws the tone as a pitch bend instead).
     let ma = lyrics_in("mà", &g2p, &zh, Lang::Vi);
