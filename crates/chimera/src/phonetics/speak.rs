@@ -196,7 +196,7 @@ fn latin_words(text: &str, lang: Lang, g2p: &EnglishG2P, es: &SpanishG2P) -> (Ve
         Lang::Tr => turkish::speak_words(text),
         Lang::Es => es.speak_words(text),
         Lang::Fi => finnish::speak_words(text),
-        Lang::Vi => vietnamese::speak_words(text),
+        Lang::Vi => vietnamese::speak_words_with_fallback(text, |word| english_fallback(word, g2p)),
         Lang::En => {
             let (mut segs, said) = g2p.speak_words(text);
             for s in &mut segs {
@@ -205,6 +205,14 @@ fn latin_words(text: &str, lang: Lang, g2p: &EnglishG2P, es: &SpanishG2P) -> (Ve
             (segs, said)
         }
     }
+}
+
+fn english_fallback(word: &str, g2p: &EnglishG2P) -> (Vec<Segment>, Vec<String>) {
+    let (mut segments, words) = g2p.speak_words(word);
+    for segment in &mut segments {
+        segment.english = true;
+    }
+    (segments, words)
 }
 
 /// Text → phrases of speech segments, each run by its reader (see the module doc). `lang` is the
@@ -217,7 +225,7 @@ pub fn to_phrases(text: &str, lang: Lang, g2p: &EnglishG2P, es: &SpanishG2P, zh:
             Lang::Tr => turkish::to_phrases(text),
             Lang::Es => es.to_phrases(text),
             Lang::Fi => finnish::to_phrases(text),
-            Lang::Vi => vietnamese::to_phrases(text),
+            Lang::Vi => vietnamese::to_phrases_with_fallback(text, |word| english_fallback(word, g2p)),
         };
     }
     let mut phrases = Vec::new();
@@ -314,6 +322,21 @@ mod tests {
         ] {
             assert_eq!(words(han, l), words(alone, l), "{han}");
         }
+    }
+
+    #[test]
+    fn unreadable_vietnamese_words_fall_back_to_english() {
+        let (g2p, zh, es) = (EnglishG2P::default(), MandarinLexicon::default(), SpanishG2P::new());
+        let phrases = to_phrases("xin hello world bạn", Lang::Vi, &g2p, &es, &zh);
+        let words: Vec<String> = phrases.iter().flat_map(|phrase| phrase.words.iter().cloned()).collect();
+        assert_eq!(words, ["xin", "hello", "world", "bạn"]);
+        let segments: Vec<&Segment> = phrases.iter().flat_map(|phrase| &phrase.segments).collect();
+        assert!(segments.iter().any(|segment| segment.english));
+        assert!(segments.iter().any(|segment| !segment.english));
+
+        let phrases = to_phrases("xin hello 你好 world bạn", Lang::Vi, &g2p, &es, &zh);
+        let words: Vec<String> = phrases.into_iter().flat_map(|phrase| phrase.words).collect();
+        assert_eq!(words, ["xin", "hello", "world", "bạn"]);
     }
 
     #[test]

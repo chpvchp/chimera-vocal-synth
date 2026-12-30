@@ -1037,6 +1037,16 @@ fn expand_numbers(text: &str) -> String {
 /// từ (tiền lệ Finnish `words_in`), rồi từ có '-' được tách từng phần (như Finnish `said`), nên
 /// `xin-chào` ra 2 âm tiết khớp Sing.
 pub fn speak_words(text: &str) -> (Vec<Segment>, Vec<String>) {
+    speak_words_with_fallback(text, |_| (Vec::new(), Vec::new()))
+}
+
+pub(crate) fn speak_words_with_fallback<F>(
+    text: &str,
+    mut fallback: F,
+) -> (Vec<Segment>, Vec<String>)
+where
+    F: FnMut(&str) -> (Vec<Segment>, Vec<String>),
+{
     // MF-2: đổi các cụm chữ số thành lời tiếng Việt trước khi tách từ (123 → "một trăm hai mươi ba").
     let expanded = expand_numbers(text);
     let mut all_segs = Vec::new();
@@ -1061,6 +1071,10 @@ pub fn speak_words(text: &str) -> (Vec<Segment>, Vec<String>) {
             if !segs.is_empty() {
                 all_segs.extend(segs);
                 words.push(display);
+            } else {
+                let (mut fallback_segments, mut fallback_words) = fallback(&display);
+                all_segs.append(&mut fallback_segments);
+                words.append(&mut fallback_words);
             }
         }
     }
@@ -1070,11 +1084,18 @@ pub fn speak_words(text: &str) -> (Vec<Segment>, Vec<String>) {
 
 /// Tách văn bản tiếng Việt thành các Phrase cho Speak.
 pub fn to_phrases(text: &str) -> Vec<Phrase> {
+    to_phrases_with_fallback(text, |_| (Vec::new(), Vec::new()))
+}
+
+pub(crate) fn to_phrases_with_fallback<F>(text: &str, mut fallback: F) -> Vec<Phrase>
+where
+    F: FnMut(&str) -> (Vec<Segment>, Vec<String>),
+{
     let mut phrases = Vec::new();
     let mut buf = String::new();
 
-    let flush = |chunk: &str, punct: Option<char>, phrases: &mut Vec<Phrase>| {
-        let (segments, words) = speak_words(chunk);
+    let flush = |chunk: &str, punct: Option<char>, phrases: &mut Vec<Phrase>, fallback: &mut F| {
+        let (segments, words) = speak_words_with_fallback(chunk, |word| fallback(word));
         if segments.is_empty() {
             return;
         }
@@ -1095,13 +1116,13 @@ pub fn to_phrases(text: &str) -> Vec<Phrase> {
     for ch in text.chars() {
         // MF-2: dấu câu ASCII + full-width (，。！？；：、、 và nửa chiều ､ ｡) đều là ranh giới phrase.
         if matches!(ch, '.' | '!' | '?' | ',' | ';' | ':' | '\n' | '。' | '！' | '？' | '，' | '；' | '：' | '、' | '\u{FF64}' | '\u{FF61}') {
-            flush(&buf, Some(ch), &mut phrases);
+            flush(&buf, Some(ch), &mut phrases, &mut fallback);
             buf.clear();
         } else {
             buf.push(ch);
         }
     }
-    flush(&buf, None, &mut phrases);
+    flush(&buf, None, &mut phrases, &mut fallback);
 
     phrases
 }
