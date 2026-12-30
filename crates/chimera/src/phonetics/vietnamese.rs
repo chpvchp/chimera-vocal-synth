@@ -92,6 +92,42 @@ fn is_combining_mark(c: char) -> bool {
     )
 }
 
+fn compose_quality_after_tone(vowel: char, mark: char) -> Option<char> {
+    Some(match (vowel, mark) {
+        ('à', '\u{0302}') => 'ầ',
+        ('á', '\u{0302}') => 'ấ',
+        ('ả', '\u{0302}') => 'ẩ',
+        ('ã', '\u{0302}') => 'ẫ',
+        ('ạ', '\u{0302}') => 'ậ',
+        ('à', '\u{0306}') => 'ằ',
+        ('á', '\u{0306}') => 'ắ',
+        ('ả', '\u{0306}') => 'ẳ',
+        ('ã', '\u{0306}') => 'ẵ',
+        ('ạ', '\u{0306}') => 'ặ',
+        ('è', '\u{0302}') => 'ề',
+        ('é', '\u{0302}') => 'ế',
+        ('ẻ', '\u{0302}') => 'ể',
+        ('ẽ', '\u{0302}') => 'ễ',
+        ('ẹ', '\u{0302}') => 'ệ',
+        ('ò', '\u{0302}') => 'ồ',
+        ('ó', '\u{0302}') => 'ố',
+        ('ỏ', '\u{0302}') => 'ổ',
+        ('õ', '\u{0302}') => 'ỗ',
+        ('ọ', '\u{0302}') => 'ộ',
+        ('ò', '\u{031B}') => 'ờ',
+        ('ó', '\u{031B}') => 'ớ',
+        ('ỏ', '\u{031B}') => 'ở',
+        ('õ', '\u{031B}') => 'ỡ',
+        ('ọ', '\u{031B}') => 'ợ',
+        ('ù', '\u{031B}') => 'ừ',
+        ('ú', '\u{031B}') => 'ứ',
+        ('ủ', '\u{031B}') => 'ử',
+        ('ũ', '\u{031B}') => 'ữ',
+        ('ụ', '\u{031B}') => 'ự',
+        _ => return None,
+    })
+}
+
 /// Composes Vietnamese letters into NFC so the tone parser never sees an orphaned mark.
 /// Two decomposed forms reach it: NFD (`e` + U+0302 + U+0323) and partial composition — a
 /// precomposed quality vowel (`ê` `ô` `ơ` `ư` `ă` `â`) followed by a separate tone mark
@@ -118,6 +154,15 @@ fn normalize_nfc(text: &str) -> Cow<'_, str> {
     let mut chars = text.chars().peekable();
 
     while let Some(c) = chars.next() {
+        if let Some(composed) = chars
+            .peek()
+            .and_then(|&mark| compose_quality_after_tone(c, mark))
+        {
+            chars.next();
+            out.push(composed);
+            continue;
+        }
+
         // Expand a precomposed quality vowel to its base letter and quality mark so a
         // following tone mark composes with it (partial composition).
         let (base, expanded_quality) = match c {
@@ -1121,6 +1166,25 @@ mod tests {
                 assert_eq!(got, tone, "{q:?} + {mark:?} lost its tone");
             }
         }
+
+    }
+
+    #[test]
+    fn reverse_partial_composition_composes_tone_vowel_with_quality_mark() {
+        assert_eq!(compose_vietnamese("VI\u{1EB8}\u{0302}T"), "vi\u{1EC7}t");
+        assert_eq!(
+            extract_tone_and_clean("VI\u{1EB8}\u{0302}T"),
+            ("vi\u{00EA}t".to_string(), Tone::Nang)
+        );
+
+        assert_eq!(compose_vietnamese("b\u{00E9}\u{0302}p"), "b\u{1EBF}p");
+        let (speak, words) = speak_words("b\u{00E9}\u{0302}p");
+        let sing = super::word("b\u{00E9}\u{0302}p");
+        let speak_ipa: Vec<&str> = speak.iter().map(|segment| segment.ipa.as_str()).collect();
+        let sing_ipa: Vec<&str> = sing.iter().map(|segment| segment.ipa.as_str()).collect();
+        assert!(!speak.is_empty(), "Speak must parse bé + circumflex + p");
+        assert_eq!(speak_ipa, sing_ipa, "Speak and Sing must normalize the same spelling");
+        assert_eq!(words, vec!["b\u{00E9}\u{0302}p"]);
     }
 
     #[test]
