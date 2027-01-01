@@ -218,6 +218,9 @@ export interface Plan {
  *  Finnish and Vietnamese apart, so the player chooses (Rust's `syllables::Lang`). Hangul and
  *  Cyrillic go to their own front ends. */
 export type Lang = "en" | "tr" | "es" | "fi" | "vi";
+ *  Finnish and Polish apart, so the player chooses (Rust's `syllables::Lang`). Hangul and Cyrillic go to
+ *  their own front ends. */
+export type Lang = "en" | "tr" | "es" | "fi" | "pl";
 
 export interface Phrase {
   segments: Segment[];

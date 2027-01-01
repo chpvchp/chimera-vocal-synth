@@ -42,6 +42,7 @@ Choosing a speech voice leaves the lyric router and note timing alone.
 | Latin, when chosen | Spanish | nothing: spelling rules, written stress and dialect presets | `phonetics/spanish.rs` |
 | Latin, when chosen | Finnish | nothing: phonemic spelling rules, initial stress ([finnish.md](finnish.md)) | `phonetics/finnish.rs` |
 | Latin, when chosen | Vietnamese | nothing: spelling rules, six lexical tones (Northern default) | `phonetics/vietnamese.rs` |
+| Latin, when chosen | Polish | nothing: spelling rules, stress by rule ([polish.md](polish.md)) | `phonetics/polish.rs` |
 
 The router (`read_lyrics` in `syllables.rs`) sends each word to the front end whose script it is
 in, so a line can mix them (`我爱你 hello 빵야 nǐhǎo`). It also handles what every language
@@ -52,6 +53,10 @@ Script can't tell Latin-script languages apart, so the player chooses which fron
 script: English unless Turkish, Spanish, Finnish or Vietnamese is chosen (`Lang` in `syllables.rs`;
 EN/TR/ES/FI/VI in Speak and Sing). Toned pinyin and the other scripts are routed as before
 whichever is chosen.
+script: English unless Turkish, Spanish, Finnish or Polish is chosen (`Lang` in `syllables.rs`;
+EN/TR/ES/FI/PL in Speak and Sing). Toned pinyin and the other scripts are routed as before whichever
+is chosen, except that a word spelled only with the chosen language's own letters is its own (Spanish
+`tú`, Polish `pó`).
 
 Speak has its own router (`speak.rs`), since it reads free prose rather than lyrics: a line is split
 into script runs and each run goes to its reader. Han characters are Mandarin; other Latin words and
@@ -123,6 +128,7 @@ Hiragana, katakana (and half-width katakana) are read as they are written, with 
 **kanji are not claimed.** A Han character goes to the Mandarin front end (a Chinese reading, or
 nothing when its lexicon isn't loaded) and the kana around it are sung, so type Japanese lyrics in
 kana, as most singing editors expect. Kana need no choice in the EN/TR/ES/FI/VI setting (`Lang` only says
+kana, as most singing editors expect. Kana need no choice in the language setting (`Lang` only says
 what Latin script is); which language a Han text is waits for more language choices ("Not yet").
 
 **One mora is one note**, the convention of Japanese singing, so a note is the unit the song counts
@@ -469,6 +475,9 @@ three of four comparisons.
   Turkish, Spanish, Finnish or Vietnamese, and Han characters are Mandarin (which leaves a Japanese
   kanji nowhere to go but Mandarin's reading). Each new Latin-script language joins `Lang`, the one
   language setting (#40).
+  Japanese from Mandarin, so Latin text is English unless it is toned pinyin, Turkish, Spanish,
+  Finnish or Polish is chosen, and Han characters are Mandarin (which leaves a Japanese kanji nowhere to go
+  but Mandarin's reading). Each new Latin-script language joins `Lang`, the one language setting (#40).
 - **Bends on live notes:** a key pressed in Sing or a note from the plugin (`plan_note_on`) sings
   the note's pitch.
 - **Tones in speech:** Speak draws Mandarin's citation contour (`mandarin::tone_pitch`), the

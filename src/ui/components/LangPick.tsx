@@ -9,6 +9,7 @@ const LANGS: { value: Lang; label: string; name: string }[] = [
   { value: "es", label: "ES", name: "Spanish" },
   { value: "fi", label: "FI", name: "Finnish" },
   { value: "vi", label: "VI", name: "Vietnamese" },
+  { value: "pl", label: "PL", name: "Polish" },
 ];
 
 const DIALECT_LABELS: { value: DialectPreset; label: string }[] = [
