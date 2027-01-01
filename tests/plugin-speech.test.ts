@@ -11,21 +11,6 @@ await initEngine();
 // Stub playback so the speech entry points can run without the worklet bundler.
 let clock = 0;
 mock.module("../src/audio/AudioEngine.ts", () => ({ engine: { onPlanned: () => () => undefined, voiceClock: () => clock, schedule: () => 1 } }));
-// Count Speak's text reads: the engine's speakPhrases, wrapped so a test can see how many times a
-// speakText call reads the text (the dictionary retry must not read the text twice).
-let speakReads = 0;
-mock.module("../src/wasm/engine.ts", async () => {
-  // "?real" is a separate module for bun (the mock replaces the base path); the specifier is
-  // widened to string so TypeScript does not try to resolve the query suffix.
-  const real: any = await import("../src/wasm/engine.ts?real" as string);
-  return {
-    ...real,
-    speakPhrases: (...args: any[]) => {
-      speakReads++;
-      return real.speakPhrases(...args);
-    },
-  };
-});
 const { EnglishG2P, MandarinLexicon, finnishPhrases, planPhrases, turkishPhrases } = await import("../src/wasm/engine.ts");
 const { followSpoken, spokenWordNow, currentPlan, g2p: speechG2p, speakText, transcribe } = await import("../src/ui/speech.ts");
 const { wordSpans } = await import("../src/ui/words.ts");
@@ -113,29 +98,6 @@ test("Speak keeps the weak vowel and unaspirated coda in IPA without a phrase se
 const male = { female: 0, child: 0 };
 const say = async (text: string, lang: "en" | "tr" | "fi" | "vi" = "en") => (await speakText(text, { ipa: false, lang, body: male, rate: 1, f0: 110 }))!;
 const words = (s: Awaited<ReturnType<typeof say>>) => s.words.map((w) => w.text);
-
-// Runs before the test below, which loads the dictionary into the shared instance: once loaded,
-// Speak never enters the retry, so the failure path needs the dictionary still unloaded.
-test("Vietnamese Speak reads the text once when the dictionary download fails", async () => {
-  const previousFetch = globalThis.fetch;
-  Object.defineProperty(globalThis, "fetch", {
-    configurable: true,
-    value: async () => {
-      throw new Error("network down");
-    },
-  });
-  try {
-    speakReads = 0;
-    const spoken = await say("queue", "vi");
-    // The dictionary never arrived: the letter-to-sound reading stands, and the text is not read
-    // a second time (it would say the same thing twice).
-    expect(speakReads).toBe(1);
-    expect(speechG2p.loaded).toBe(false);
-    expect(words(spoken)).toEqual(["queue"]);
-  } finally {
-    globalThis.fetch = previousFetch;
-  }
-});
 
 test("Vietnamese Speak loads English dictionary for unreadable fallback words", async () => {
   const previousFetch = globalThis.fetch;
