@@ -212,10 +212,11 @@ fn latin_words(text: &str, lang: Lang, g2p: &EnglishG2P, es: &SpanishG2P) -> (Ve
 }
 
 fn english_fallback(word: &str, g2p: &EnglishG2P) -> (Vec<Segment>, Vec<String>) {
-    let (mut segments, words) = g2p.speak_words(word);
+    let (mut segments, said) = g2p.speak_words(word);
     for segment in &mut segments {
         segment.english = true;
     }
+    let words = if said.is_empty() { Vec::new() } else { vec![word.to_string()] };
     (segments, words)
 }
 
@@ -351,6 +352,16 @@ mod tests {
         let phrases = to_phrases("xin hello 你好 world bạn", Lang::Vi, &g2p, &es, &zh);
         let words: Vec<String> = phrases.into_iter().flat_map(|phrase| phrase.words).collect();
         assert_eq!(words, ["xin", "hello", "world", "bạn"]);
+    }
+
+    #[test]
+    fn vietnamese_english_fallback_keeps_typed_words() {
+        let (g2p, zh, es) = (EnglishG2P::default(), MandarinLexicon::default(), SpanishG2P::new());
+        let words: Vec<String> = to_phrases("we're café", Lang::Vi, &g2p, &es, &zh)
+            .into_iter()
+            .flat_map(|phrase| phrase.words)
+            .collect();
+        assert_eq!(words, ["we're", "café"]);
     }
 
     #[test]

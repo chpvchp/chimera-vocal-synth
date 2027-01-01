@@ -1008,7 +1008,7 @@ where
             continue;
         }
         for part in token.split('-').filter(|p| p.chars().any(is_vi_letter)) {
-            let display: String = part.chars().filter(|&c| is_vi_letter(c) || is_vi_combining_mark(c)).collect();
+            let display = part.to_string();
             let normalized = compose_vietnamese(&display);
             let clean: String = normalized.chars().filter(|c| is_vi_letter(*c)).collect();
             if clean.is_empty() {
