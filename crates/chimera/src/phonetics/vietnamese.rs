@@ -78,6 +78,8 @@ fn is_combining_mark(c: char) -> bool {
             | '\u{0309}'
             | '\u{031B}'
             | '\u{0323}'
+            | '\u{0340}'
+            | '\u{0341}'
     )
 }
 
@@ -136,6 +138,8 @@ fn normalize_nfc(text: &str) -> Cow<'_, str> {
         '\u{0309}',
         '\u{031B}',
         '\u{0323}',
+        '\u{0340}',
+        '\u{0341}',
     ]) {
         return Cow::Borrowed(text);
     }
@@ -195,12 +199,18 @@ fn normalize_nfc(text: &str) -> Cow<'_, str> {
         let tone_mark = marks.iter().copied().find(|mark| {
             matches!(
                 mark,
-                '\u{0300}' | '\u{0301}' | '\u{0309}' | '\u{0303}' | '\u{0323}'
+                '\u{0300}'
+                    | '\u{0301}'
+                    | '\u{0309}'
+                    | '\u{0303}'
+                    | '\u{0323}'
+                    | '\u{0340}'
+                    | '\u{0341}'
             )
         });
         let tone = tone_mark.map(|mark| match mark {
-            '\u{0300}' => Tone::Huyen,
-            '\u{0301}' => Tone::Sac,
+            '\u{0300}' | '\u{0340}' => Tone::Huyen,
+            '\u{0301}' | '\u{0341}' => Tone::Sac,
             '\u{0309}' => Tone::Hoi,
             '\u{0303}' => Tone::Nga,
             _ => Tone::Nang,
@@ -1129,6 +1139,19 @@ mod tests {
         let syllable = Vietnamese.word("VIE\u{0323}\u{0302}T");
         assert_eq!(syllable[0].nucleus.ipa, "iə");
         assert_eq!(syllable[0].text, "VIE\u{0323}\u{0302}T");
+    }
+
+    #[test]
+    fn deprecated_grave_and_acute_marks_keep_their_tone() {
+        for (input, clean, expected) in [
+            ("a\u{0340}", "a", Tone::Huyen),
+            ("A\u{0341}", "a", Tone::Sac),
+            ("e\u{0302}\u{0340}", "ê", Tone::Huyen),
+        ] {
+            let (got_clean, got_tone) = extract_tone_and_clean(input);
+            assert_eq!(got_clean, clean, "{input:?}");
+            assert_eq!(got_tone, expected, "{input:?}");
+        }
     }
 
     /// MF-1 repro: partial Unicode composition. A precomposed quality vowel (Ê Ô Ơ Ư Ă Â)
