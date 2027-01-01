@@ -822,47 +822,51 @@ fn vi_below_thousand(n: u64) -> String {
     out
 }
 
-/// Số thành lời tiếng Việt theo chuẩn: 0–1.000.000 lời đủ; > 1.000.000 từng chữ số.
+/// Số thành lời tiếng Việt theo chuẩn: chia nhóm 3 chữ số từ phải, mỗi nhóm đọc đủ
+/// (`vi_below_thousand`) rồi gắn đơn vị bậc của nó; nhóm = 0 bỏ qua. Nhóm không đầu có
+/// hàng trăm = 0 đọc "không trăm …" (1.050.000 → "một triệu không trăm năm mươi nghìn";
+/// 2.000.000.005 → "hai tỷ không trăm linh năm"). Mọi u64 đọc đủ lời, không còn
+/// đọc từng chữ số.
 fn number_words(n: u64) -> String {
     if n == 0 {
         return "không".to_string();
     }
-    if n > 1_000_000 {
-        return n
-            .to_string()
-            .chars()
-            .map(|d| VI_ONES[(d as u8 - b'0') as usize])
-            .collect::<Vec<_>>()
-            .join(" ");
+    // Bậc của nhóm, đủ cho u64 (nhóm thứ 6 là 10^18): "", nghìn, triệu, tỷ, rồi tổ hợp.
+    const UNITS: [&str; 7] = ["", " nghìn", " triệu", " tỷ", " nghìn tỷ", " triệu tỷ", " tỷ tỷ"];
+    let mut groups = [0u64; 7];
+    let mut count = 0;
+    let mut rest = n;
+    while rest > 0 {
+        groups[count] = rest % 1000;
+        rest /= 1000;
+        count += 1;
     }
-    if n == 1_000_000 {
-        return "một triệu".to_string();
-    }
-    if n >= 1000 {
-        let q = n / 1000;
-        let r = n % 1000;
-        let mut out = vi_below_thousand(q);
-        out.push_str(" nghìn");
-        if r > 0 {
-            if r < 100 {
-                // Phần dư < 100: hàng trăm = 0 → "không trăm"; hàng chục = 0 (r < 10) → "linh".
-                // 1001 = một nghìn không trăm linh một; 1010 = một nghìn không trăm mười;
-                // 2065 = hai nghìn không trăm sáu mươi lăm.
-                out.push_str(" không trăm");
-                if r < 10 {
-                    out.push_str(&format!(" linh {}", VI_ONES[r as usize]));
-                } else {
-                    out.push(' ');
-                    out.push_str(&vi_below_thousand(r));
-                }
+    let mut out = String::new();
+    for i in (0..count).rev() {
+        let g = groups[i];
+        if g == 0 {
+            continue;
+        }
+        // Nhóm đầu đọc bình thường; nhóm sau cách một khoảng trắng, và hàng trăm = 0
+        // đọc "không trăm …" (nhóm đầu không bao giờ = 0 vì n > 0).
+        let leading = out.is_empty();
+        if !leading {
+            out.push(' ');
+        }
+        if !leading && g < 100 {
+            out.push_str("không trăm");
+            if g < 10 {
+                out.push_str(&format!(" linh {}", VI_ONES[g as usize]));
             } else {
                 out.push(' ');
-                out.push_str(&vi_below_thousand(r));
+                out.push_str(&vi_below_thousand(g));
             }
+        } else {
+            out.push_str(&vi_below_thousand(g));
         }
-        return out;
+        out.push_str(UNITS[i]);
     }
-    vi_below_thousand(n)
+    out
 }
 
 fn digit_words(digits: &str) -> String {
@@ -1310,11 +1314,11 @@ mod tests {
         assert_eq!(words, vec!["xin".to_string(), "chào".to_string()], "Speak phải cho 2 từ 'xin', 'chào' khớp Sing");
     }
 
-    /// MF-2: đọc số theo chuẩn user chốt. 0–1.000.000 lời đủ; > 1.000.000 từng chữ số;
+    /// MF-2: đọc số theo chuẩn user chốt. Mọi u64 đọc đủ lời theo nhóm 3 chữ số (nghìn/triệu/tỷ);
     /// số âm "âm" + số (qua expand_numbers).
     #[test]
     fn number_words_matches_standard() {
-        // 0 → 1.000.000: lời đủ
+        // 0–999: lời đủ
         assert_eq!(number_words(0), "không");
         assert_eq!(number_words(10), "mười");
         assert_eq!(number_words(11), "mười một");
@@ -1331,9 +1335,16 @@ mod tests {
         assert_eq!(number_words(1105), "một nghìn một trăm linh năm");
         assert_eq!(number_words(10105), "mười nghìn một trăm linh năm");
         assert_eq!(number_words(100105), "một trăm nghìn một trăm linh năm");
+        // triệu: nhóm đầu đọc bình thường, nhóm không đầu hàng trăm = 0 → "không trăm …"
         assert_eq!(number_words(1000000), "một triệu");
-        // > 1.000.000: từng chữ số
-        assert_eq!(number_words(1503900), "một năm không ba chín không không");
+        assert_eq!(number_words(1500000), "một triệu năm trăm nghìn");
+        assert_eq!(number_words(1050000), "một triệu không trăm năm mươi nghìn");
+        assert_eq!(number_words(1503900), "một triệu năm trăm linh ba nghìn chín trăm");
+        // tỷ và bậc cao hơn
+        assert_eq!(number_words(1000000000), "một tỷ");
+        assert_eq!(number_words(1500000000), "một tỷ năm trăm triệu");
+        assert_eq!(number_words(2050000000), "hai tỷ không trăm năm mươi triệu");
+        assert_eq!(number_words(2000000005), "hai tỷ không trăm linh năm");
         // số âm: expand_numbers thêm "âm" trước số
         assert_eq!(expand_numbers("-10").trim(), "âm mười");
     }
