@@ -1396,6 +1396,30 @@ mod tests {
         assert_eq!(speak_words("− 3").1, ["âm", "ba"]);
     }
 
+    /// Review 2: the dash in "Hà Nội - 1000 năm" and "2020 - 2024" parts words; it is not a
+    /// minus. Only U+2212 stands apart from its digits.
+    #[test]
+    fn a_dash_between_words_is_not_a_minus() {
+        for text in ["Hà Nội - 1000 năm", "2020 - 2024"] {
+            assert!(!expand_numbers(text).contains("âm"), "{text}");
+        }
+        // a true minus still reads "âm": ASCII hugs the number, U+2212 may stand apart
+        assert_eq!(expand_numbers("-10").trim(), "âm mười");
+        assert_eq!(expand_numbers("− 3").trim(), "âm ba");
+    }
+
+    /// Review 3: a leading zero makes a digit string read one digit at a time, and its dot a
+    /// decimal point, not a thousands separator.
+    #[test]
+    fn leading_zero_digits_are_read_one_by_one() {
+        assert_eq!(
+            speak_words("0912345678").1,
+            vec!["không", "chín", "một", "hai", "ba", "bốn", "năm", "sáu", "bảy", "tám"]
+        );
+        assert_eq!(speak_words("007").1, vec!["không", "không", "bảy"]);
+        assert_eq!(speak_words("0.125").1, vec!["không", "phẩy", "một", "hai", "năm"]);
+    }
+
     /// MF-5 repro: a raw `uə` segment under the English chip. On main the shared table had no
     /// `uə`, so English fell back to 80 ms inherent (78.9 ms planned); the PR's table entry gave
     /// every language 230/120 (226.6 ms). The rising nuclei belong to Vietnamese alone — no other

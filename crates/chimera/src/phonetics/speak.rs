@@ -427,4 +427,55 @@ mod tests {
         let alone: Vec<String> = es.to_phrases("Sí, tú.").into_iter().flat_map(|p| p.words).collect();
         assert_eq!(words, alone);
     }
+
+    /// Review 1: beside Han, toned pinyin is Mandarin even with the Vietnamese chip — "hǎo" parses
+    /// as the Vietnamese word "hao", but 你 beside it makes the line pinyin's.
+    #[test]
+    fn toned_pinyin_beside_han_is_mandarin_under_the_vietnamese_chip() {
+        let vi_kinds = |text: &str| {
+            runs(text, is_pinyin_line(text, Lang::Vi), Lang::Vi)
+                .into_iter()
+                .map(|r| match r {
+                    Run::Mandarin(t) => format!("zh:{}", t.trim()),
+                    Run::Latin(t) => format!("la:{}", t.trim()),
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(vi_kinds("nǐ hǎo 你"), ["zh:nǐ hǎo 你"]);
+        assert_eq!(vi_kinds("ni3 hao3 你"), ["zh:ni3 hao3 你"]);
+    }
+
+    /// Review 4: the curly apostrophe is straightened before the Vietnamese fallback reader, so
+    /// "can't" stays one word instead of splitting at the apostrophe.
+    #[test]
+    fn a_curly_apostrophe_keeps_one_word() {
+        let (g2p, zh, es) = (EnglishG2P::default(), MandarinLexicon::default(), SpanishG2P::new());
+        let words: Vec<String> = to_phrases("can\u{2019}t", Lang::Vi, &g2p, &es, &zh)
+            .into_iter()
+            .flat_map(|phrase| phrase.words)
+            .collect();
+        assert_eq!(words, ["can't"]);
+    }
+
+    /// Review 5: "好 mưa" — mưa's nucleus (ɯə) is a vowel only under the Vietnamese chip, so it
+    /// ends the phrase and 好 keeps the plain third tone, not the phrase-final rise.
+    #[test]
+    fn a_third_tone_before_a_vietnamese_word_is_not_phrase_final() {
+        let (g2p, es) = (EnglishG2P::default(), SpanishG2P::new());
+        let mut zh = MandarinLexicon::new();
+        zh.load("好\thao3");
+        let phrases = to_phrases("好 mưa", Lang::Vi, &g2p, &es, &zh);
+        let pitched: Vec<&Segment> = phrases
+            .iter()
+            .flat_map(|p| &p.segments)
+            .filter(|s| s.pitch.is_some())
+            .collect();
+        // 好's nucleus is the first toned segment; mưa's nucleus follows with its own tone
+        assert_eq!(pitched.len(), 2, "好's and mưa's nuclei carry their tones");
+        assert_eq!(
+            pitched[0].pitch,
+            Some(super::super::mandarin::tone_pitch(3, None, false)),
+            "好 keeps the plain third tone; mưa ends the phrase"
+        );
+    }
 }
