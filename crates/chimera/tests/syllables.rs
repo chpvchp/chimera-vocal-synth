@@ -411,6 +411,36 @@ fn vietnamese_number_hyphen_does_not_drop_following_held_note() {
     assert_eq!(sung[1].melisma, Some(true));
 }
 
+/// MF-4 repro (issue 8): a hyphen un-ended the word before it even when it joined nothing sung.
+/// "chào-world"'s "world" is nobody's under the VI chip, so chào was left with word_end=false
+/// forever (the word highlight never closed); "bạn. λ-chào"'s hyphen sits behind an unclaimed λ,
+/// so it cleared bạn's word_end across the punctuation. A hyphenated written word ("xin-chào")
+/// still reads as one word.
+#[test]
+fn a_hyphen_joins_only_two_sung_parts() {
+    use chimera::phonetics::mandarin::MandarinLexicon;
+    use chimera::phonetics::syllables::{Lang, lyrics_in};
+
+    let g2p = |_: &str, _: bool| Vec::<Segment>::new();
+    let zh = MandarinLexicon::new();
+    let ends = |text: &str| {
+        lyrics_in(text, &g2p, &zh, Lang::Vi)
+            .iter()
+            .map(|s| (s.text.clone(), s.word_end))
+            .collect::<Vec<_>>()
+    };
+
+    // The part after the hyphen sings nothing: chào ends its word.
+    assert_eq!(ends("chào-world"), vec![("chào".to_string(), true)]);
+    // The hyphen sits behind an unclaimed λ: bạn's word end survives the punctuation.
+    assert_eq!(
+        ends("bạn. λ-chào"),
+        vec![("bạn".to_string(), true), ("chào".to_string(), true)]
+    );
+    // A hyphenated written word still reads as one word: only the last part ends it.
+    assert_eq!(ends("xin-chào"), vec![("xin".to_string(), false), ("chào".to_string(), true)]);
+}
+
 #[test]
 fn hyphenated_vietnamese_and_pinyin_route_by_part() {
     use chimera::phonetics::mandarin::MandarinLexicon;
