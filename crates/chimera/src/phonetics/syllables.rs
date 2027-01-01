@@ -497,8 +497,7 @@ fn lyric_tokens(text: &str, front_ends: &[&dyn FrontEnd]) -> Vec<Token> {
 
 /// Lyrics text → syllables, each word read by the first front end that claims it. Characters no
 /// front end claims (other scripts, symbols) are skipped.
-pub fn read_lyrics(text: &str, front_ends: &[&dyn FrontEnd]) -> Vec<Syllable> {
-    let mut out: Vec<Syllable> = Vec::new();
+fn read_lyrics_into(text: &str, front_ends: &[&dyn FrontEnd], out: &mut Vec<Syllable>) {
     // the word before this one and its front end, within a phrase
     let mut prev: Option<(usize, String)> = None;
     for tok in lyric_tokens(&super::english::normalize_apostrophes(text), front_ends) {
@@ -526,6 +525,11 @@ pub fn read_lyrics(text: &str, front_ends: &[&dyn FrontEnd]) -> Vec<Syllable> {
             }
         }
     }
+}
+
+pub fn read_lyrics(text: &str, front_ends: &[&dyn FrontEnd]) -> Vec<Syllable> {
+    let mut out = Vec::new();
+    read_lyrics_into(text, front_ends, &mut out);
     out
 }
 
@@ -607,7 +611,7 @@ fn read_vietnamese_lyrics(text: &str, front_ends: &[&dyn FrontEnd]) -> Vec<Sylla
             && is_vietnamese_router_char(chars[i - 1])
             && is_vietnamese_router_char(chars[i + 1])
         {
-            out.extend(read_lyrics(&chars[start..i].iter().collect::<String>(), front_ends));
+            read_lyrics_into(&chars[start..i].iter().collect::<String>(), front_ends, &mut out);
             if let Some(last) = out.last_mut() {
                 last.word_end = false;
             }
@@ -615,6 +619,6 @@ fn read_vietnamese_lyrics(text: &str, front_ends: &[&dyn FrontEnd]) -> Vec<Sylla
         }
     }
 
-    out.extend(read_lyrics(&chars[start..].iter().collect::<String>(), front_ends));
+    read_lyrics_into(&chars[start..].iter().collect::<String>(), front_ends, &mut out);
     out
 }

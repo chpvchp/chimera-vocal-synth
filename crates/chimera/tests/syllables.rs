@@ -398,6 +398,20 @@ fn vietnamese_word_beside_han_stays_vietnamese_in_sing() {
 }
 
 #[test]
+fn vietnamese_number_hyphen_does_not_drop_following_held_note() {
+    use chimera::phonetics::mandarin::MandarinLexicon;
+    use chimera::phonetics::syllables::{Lang, lyrics_in};
+
+    let g2p = |_: &str, _: bool| Vec::<Segment>::new();
+    let sung = lyrics_in("xin-123 ~ bạn", &g2p, &MandarinLexicon::new(), Lang::Vi);
+    assert_eq!(
+        sung.iter().map(|s| s.text.as_str()).collect::<Vec<_>>(),
+        ["xin", "~", "bạn"]
+    );
+    assert_eq!(sung[1].melisma, Some(true));
+}
+
+#[test]
 fn hyphenated_vietnamese_and_pinyin_route_by_part() {
     use chimera::phonetics::mandarin::MandarinLexicon;
     use chimera::phonetics::syllables::{Lang, lyrics_in};
