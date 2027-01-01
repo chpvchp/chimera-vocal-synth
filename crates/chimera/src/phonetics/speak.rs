@@ -122,7 +122,7 @@ fn runs(text: &str, pinyin_line: bool, lang: Lang) -> Vec<Run> {
     for t in latin_tokens(&cs) {
         let token: String = cs[t.0..t.1].iter().collect();
         let vietnamese_word =
-            lang == Lang::Vi && !is_number(&cs, t) && !vietnamese::word(&token).is_empty();
+            lang == Lang::Vi && vietnamese::Vietnamese.claims(&token) && !vietnamese::word(&token).is_empty();
         let l = is_number(&cs, t) || !pinyin_line || vietnamese_word;
         latin[t.0..t.1].fill(Some(l));
     }
@@ -233,7 +233,7 @@ pub fn to_phrases(text: &str, lang: Lang, g2p: &EnglishG2P, es: &SpanishG2P, zh:
             Lang::Tr => turkish::to_phrases(text),
             Lang::Es => es.to_phrases(text),
             Lang::Fi => finnish::to_phrases(text),
-            Lang::Vi => vietnamese::to_phrases_with_fallback(text, |word| english_fallback(word, g2p)),
+            Lang::Vi => vietnamese::to_phrases_with_fallback(&normalize_apostrophes(text), |word| english_fallback(word, g2p)),
         };
     }
     let mut phrases = Vec::new();
@@ -248,7 +248,7 @@ pub fn to_phrases(text: &str, lang: Lang, g2p: &EnglishG2P, es: &SpanishG2P, zh:
                 Run::Mandarin(t) => phrase.mandarin(&t, g2p, zh),
             }
         }
-        let Some((segments, words)) = phrase.finish() else { continue };
+        let Some((segments, words)) = phrase.finish(lang) else { continue };
         let question = delim.contains(['？', '?']);
         let pause = if delim.is_empty() || delim.contains(SENTENCE_END) { 0.35 } else { 0.18 };
         let intonation = if question { Intonation::Question } else { Intonation::Statement };

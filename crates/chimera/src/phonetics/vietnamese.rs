@@ -887,14 +887,16 @@ fn horizontal_space(c: char) -> bool {
 }
 
 fn number_words_from_digits(digits: &str) -> String {
-    digits
-        .parse::<u64>()
-        .map_or_else(|_| digit_words(digits), number_words)
+    match digits.parse::<u64>() {
+        Ok(n) if digits.len() == 1 || !digits.starts_with('0') => number_words(n),
+        _ => digit_words(digits),
+    }
 }
 
 /// Đổi các cụm chữ số trong văn bản thành lời tiếng Việt (tiền lệ Finnish/Turkish/English
 /// `expand_numbers`). Dấu chấm nhóm hàng nghìn; dấu phẩy hoặc dấu chấm thập phân đọc "phẩy";
-/// giờ `HH:MM` đọc "giờ". Dấu trừ có thể đứng cách số bởi khoảng trắng.
+/// giờ `HH:MM` đọc "giờ". Dấu trừ U+2212 có thể đứng cách số bởi khoảng trắng; dấu gạch ngang
+/// ASCII (-) phải sát số, nên "Hà Nội - 1000" không đọc "âm".
 fn expand_numbers(text: &str) -> String {
     let chars: Vec<char> = text.chars().collect();
     let mut out = String::with_capacity(text.len());
@@ -905,8 +907,10 @@ fn expand_numbers(text: &str) -> String {
             && (i == 0 || !(chars[i - 1].is_alphabetic() || ascii_digit(chars[i - 1]).is_some()))
         {
             let mut j = i + 1;
-            while j < chars.len() && horizontal_space(chars[j]) {
-                j += 1;
+            if c == '\u{2212}' {
+                while j < chars.len() && horizontal_space(chars[j]) {
+                    j += 1;
+                }
             }
             chars.get(j).is_some_and(|&n| ascii_digit(n).is_some()).then_some(j)
         } else {
@@ -929,7 +933,7 @@ fn expand_numbers(text: &str) -> String {
 
             // In Vietnamese notation, a dot followed by a three-digit group separates
             // thousands (`1.234`); other dot groups are decimals.
-            while i + 3 < chars.len() && chars[i] == '.' {
+            while i + 3 < chars.len() && chars[i] == '.' && !digits.starts_with('0') {
                 let group: Option<String> = chars[i + 1..i + 4]
                     .iter()
                     .map(|&c| ascii_digit(c))
