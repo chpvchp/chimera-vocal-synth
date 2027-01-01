@@ -310,8 +310,8 @@ pub trait FrontEnd {
         true
     }
     /// Whether a word no front end claimed may retry without its trailing number ("Hola2" as
-    /// "Hola", then skip the 2), Speak's numeric filtering. Spanish alone does this: English,
-    /// Turkish and Finnish must read their text as they did before.
+    /// "Hola", then skip the 2), Speak's numeric filtering. Spanish and Vietnamese do this:
+    /// English, Turkish and Finnish must read their text as they did before.
     fn digit_suffix_recovery(&self) -> bool {
         false
     }
@@ -387,8 +387,8 @@ impl<W: WordSource> FrontEnd for Spanish<'_, W> {
     fn claims(&self, word: &str) -> bool {
         !word.chars().any(|c| is_pinyin_only(c) || c.is_ascii_digit())
     }
-    /// Speak filters digits after Spanish words ("Hola2"); this front end alone retries without
-    /// them, so English, Turkish and Finnish keep main's reading of "ǎn6".
+    /// Speak filters digits after Spanish words ("Hola2"); this front end and Vietnamese retry
+    /// without them, so English, Turkish and Finnish keep main's reading of "ǎn6".
     fn digit_suffix_recovery(&self) -> bool {
         true
     }
@@ -445,7 +445,10 @@ fn lyric_tokens(text: &str, front_ends: &[&dyn FrontEnd]) -> Vec<Token> {
             while j < s.len() && f.continues(s[j]) {
                 j += 1;
             }
-            token_end = j;
+            // the longest scan, not the last one: the digit-suffix retry below looks for its digit
+            // within the token, and a later front end can scan a shorter piece of it ("hệ2": Pinyin
+            // stops at "h", Vietnamese at "hệ2")
+            token_end = token_end.max(j);
             let w: String = s[i..j].iter().collect();
             if f.claims(&w) {
                 word = Some((k, j, w));
@@ -458,12 +461,12 @@ fn lyric_tokens(text: &str, front_ends: &[&dyn FrontEnd]) -> Vec<Token> {
             i = j;
             continue;
         }
-        // A trailing number must not poison a word the Spanish front end can claim. The Spanish
-        // front end alone retries a shorter word ending just before the first digit ("Hola2" →
-        // Spanish "Hola", then skip 2), matching Speak's numeric filtering. Other languages do
-        // not: "ǎn6" is English's "n" and nothing in Turkish or Finnish, as on main. Valid pinyin
-        // numbers never reach here: `Pinyin` claims them first. No backtracking is offered for
-        // words without digits (MIXed stays English).
+        // A trailing number must not poison a word the Spanish or Vietnamese front end can claim.
+        // Those two alone retry a shorter word ending just before the first digit ("Hola2" →
+        // Spanish "Hola", "hệ2" → Vietnamese "hệ", then skip the digit), matching Speak's numeric
+        // filtering. Other languages do not: "ǎn6" is English's "n" and nothing in Turkish or
+        // Finnish, as on main. Valid pinyin numbers never reach here: `Pinyin` claims them first.
+        // No backtracking is offered for words without digits (MIXed stays English).
         if let Some(first_digit) = (i..token_end).find(|&k| s[k].is_ascii_digit())
             && first_digit > i
         {

@@ -439,3 +439,31 @@ fn multiplication_sign_does_not_join_vietnamese_lyrics() {
     assert_eq!(sung.len(), 2, "{sung:?}");
     assert_eq!(sung.iter().map(|s| s.text.as_str()).collect::<Vec<_>>(), ["chào", "bạn"]);
 }
+
+/// MF-4 repro (issue 7): "hệ2" sang nothing under VI — Vietnamese declines the digit, Pinyin
+/// declines "hệ" (not its letters), and no front end retried the word without the digit. Spanish
+/// alone retried ("Hola2" → "Hola"); Vietnamese now does the same, so the digit is skipped and
+/// the word sings. Numbered pinyin ("ni3") is claimed by Pinyin first and stays untouched.
+#[test]
+fn a_digit_after_a_vietnamese_word_is_skipped_not_sung() {
+    use chimera::phonetics::mandarin::MandarinLexicon;
+    use chimera::phonetics::syllables::{Lang, lyrics_in};
+
+    let g2p = |_: &str, _: bool| Vec::<Segment>::new();
+    let zh = MandarinLexicon::new();
+
+    let sung = lyrics_in("hệ2", &g2p, &zh, Lang::Vi);
+    assert_eq!(sung.iter().map(|s| s.text.as_str()).collect::<Vec<_>>(), ["hệ"], "{sung:?}");
+    assert!(sung[0].word_end, "the word still ends where it is written to end");
+
+    // The digit does not swallow the word after it: "hệ2 bạn" sings both words.
+    let two = lyrics_in("hệ2 bạn", &g2p, &zh, Lang::Vi);
+    assert_eq!(two.iter().map(|s| s.text.as_str()).collect::<Vec<_>>(), ["hệ", "bạn"], "{two:?}");
+
+    // Numbered pinyin is still Pinyin's: the recovery only fires when no front end claimed the
+    // token, and Pinyin claims "ni3".
+    let mut zh2 = MandarinLexicon::new();
+    zh2.load("你\tni3");
+    let numbered = lyrics_in("ni3 hao3 你", &g2p, &zh2, Lang::Vi);
+    assert_eq!(numbered.len(), 3, "{numbered:?}");
+}

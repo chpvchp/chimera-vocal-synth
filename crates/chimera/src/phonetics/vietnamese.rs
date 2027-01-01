@@ -704,6 +704,14 @@ impl FrontEnd for Vietnamese {
         !word.chars().any(|c| c.is_ascii_digit() || (is_pinyin_only(c) && !is_vi_letter(c)))
     }
 
+    /// Speak filters digits after Vietnamese words ("hệ2"); this front end retries without them
+    /// ("hệ2" sings "hệ"), as Spanish does. `claims` keeps declining digit words, so numbered
+    /// pinyin ("ni3") is still routed to Pinyin — the retry only fires when no front end claimed
+    /// the token at all.
+    fn digit_suffix_recovery(&self) -> bool {
+        true
+    }
+
     fn word(&self, tok: &str) -> Vec<Syllable> {
         let mut out = Vec::new();
         let parts: Vec<&str> = tok
