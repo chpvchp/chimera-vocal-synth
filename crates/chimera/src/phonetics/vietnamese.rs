@@ -1049,6 +1049,12 @@ where
                 words.push(display);
             } else {
                 let (mut fallback_segments, mut fallback_words) = fallback(&display);
+                // The fallback reads the word as another language's, which may split it and end a
+                // word end per piece ("résumé" → English "r sum"); the written word is one, so
+                // only its last segment keeps the word end.
+                for seg in fallback_segments.iter_mut().rev().skip(1) {
+                    seg.word_end = None;
+                }
                 all_segs.append(&mut fallback_segments);
                 words.append(&mut fallback_words);
             }
@@ -1300,6 +1306,32 @@ mod tests {
         let (segments, words) = speak_words("hello world");
         assert!(words.is_empty(), "từ không parse được phải bị skip, không đoán 'a': {:?}", words);
         assert!(segments.is_empty(), "không được sinh segment đoán mò cho từ không parse được");
+    }
+
+    /// MF-4 repro (issue 9): the fallback reads a word the Vietnamese parser can't as another
+    /// language's, which may split the word and end a word end per piece ("résumé" → English
+    /// "r sum", two word ends). The written word is one, so only the fallback's last piece keeps
+    /// the word end — otherwise the word highlight runs one word behind.
+    #[test]
+    fn a_fallback_word_ends_once() {
+        // The fallback returns two pieces, each ending a word end (as English splits "résumé").
+        let fallback = |word: &str| {
+            let segs = vec![
+                Segment { ipa: "ɹ".into(), word_end: Some(true), ..Default::default() },
+                Segment { ipa: "sʌm".into(), word_end: Some(true), ..Default::default() },
+            ];
+            (segs, vec![word.to_string()])
+        };
+        let (segments, words) = speak_words_with_fallback("résumé bạn", fallback);
+        // Two written words: "résumé" (fallback) and "bạn" (Vietnamese).
+        assert_eq!(words, vec!["résumé".to_string(), "bạn".to_string()]);
+        // Two word ends, not three: the fallback's first piece no longer ends a word.
+        assert_eq!(
+            segments.iter().filter(|s| s.word_end == Some(true)).count(),
+            2,
+            "two written words must carry two word ends: {:?}",
+            segments.iter().map(|s| s.word_end).collect::<Vec<_>>()
+        );
     }
 
     /// MF-2: Sing và Speak cho cùng số âm tiết khi cùng một từ. "xin-chào" → Sing 2 syllable,
