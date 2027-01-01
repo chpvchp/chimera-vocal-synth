@@ -638,11 +638,12 @@ pub fn word_to_syllable(
 // ==========================================
 // 6. ADAPTER NỐI VÀO ENGINE CHIMERA
 // ==========================================
+/// A Vietnamese segment as the engine's. Stress is left to the caller: only the nucleus carries
+/// it — a stressed consonant made the transcription print ˈ before every sound ("ˈsˈiˈn").
 fn to_engine_seg(v: &ViSegment) -> Segment {
     Segment {
         ipa: v.ipa.to_string(),
         dur: v.dur.map(|d| d as f64),
-        stress: Some(1),
         aspirated: v.aspirated,
         vot: v.vot.map(|t| t as f64),
         ..Default::default()
@@ -727,10 +728,13 @@ impl FrontEnd for Vietnamese {
                 Some(s) => s,
                 None => continue,
             };
+            // only the nucleus carries the stress (see to_engine_seg)
+            let mut nucleus = to_engine_seg(&s.nucleus);
+            nucleus.stress = Some(1);
             out.push(Syllable {
                 text: s.text,
                 onset: s.onset.iter().map(to_engine_seg).collect(),
-                nucleus: to_engine_seg(&s.nucleus),
+                nucleus,
                 coda: s.coda.iter().map(to_engine_seg).collect(),
                 word_end: s.word_end,
                 phrase_end: s.phrase_end,
@@ -761,6 +765,8 @@ pub fn word(typed: &str) -> Vec<Segment> {
     }
     let nucleus = segs.len();
     segs.push(to_engine_seg(&s.nucleus));
+    // only the nucleus carries the stress (see to_engine_seg)
+    segs[nucleus].stress = Some(1);
     segs[nucleus].pitch = Some(tone_pitch_points(s.tone));
     for seg in &s.coda {
         segs.push(to_engine_seg(seg));
@@ -1332,6 +1338,23 @@ mod tests {
             "two written words must carry two word ends: {:?}",
             segments.iter().map(|s| s.word_end).collect::<Vec<_>>()
         );
+    }
+
+    /// MF-4 polish (small A): stress belongs to the nucleus, not to every segment. The
+    /// transcription printed ˈ before every sound ("ˈsˈiˈn") because to_engine_seg stressed the
+    /// onset and coda too.
+    #[test]
+    fn only_the_nucleus_carries_stress() {
+        // Speak: the flat segment list the transcription reads.
+        let segs = word("sin");
+        let stresses: Vec<Option<u8>> = segs.iter().map(|s| s.stress).collect();
+        assert_eq!(stresses, vec![None, Some(1), None], "s (onset), i (nucleus), n (coda)");
+
+        // Sing: the syllable's onset, nucleus and coda.
+        let s = Vietnamese.word("sin").into_iter().next().expect("sin reads");
+        assert!(s.onset.iter().all(|x| x.stress.is_none()), "onset unstressed");
+        assert_eq!(s.nucleus.stress, Some(1), "nucleus stressed");
+        assert!(s.coda.iter().all(|x| x.stress.is_none()), "coda unstressed");
     }
 
     /// MF-2: Sing và Speak cho cùng số âm tiết khi cùng một từ. "xin-chào" → Sing 2 syllable,
