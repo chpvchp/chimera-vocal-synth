@@ -381,6 +381,23 @@ fn pinyin_under_vi_routes_to_mandarin() {
 }
 
 #[test]
+fn vietnamese_word_beside_han_stays_vietnamese_in_sing() {
+    use chimera::phonetics::mandarin::MandarinLexicon;
+    use chimera::phonetics::syllables::{Lang, lyrics_in};
+
+    let mut zh = MandarinLexicon::new();
+    zh.load("你\tni3");
+    let g2p = |_: &str, _: bool| Vec::<Segment>::new();
+
+    for text in ["bò 你", "bo\u{0300} 你"] {
+        let sung = lyrics_in(text, &g2p, &zh, Lang::Vi);
+        assert_eq!(sung.len(), 2, "{text:?}: {sung:?}");
+        assert!(sung[0].tone.is_none(), "{text:?}: bò must use Vietnamese");
+        assert_eq!(sung[1].tone, Some(3), "{text:?}: 你 must use Mandarin");
+    }
+}
+
+#[test]
 fn hyphenated_vietnamese_and_pinyin_route_by_part() {
     use chimera::phonetics::mandarin::MandarinLexicon;
     use chimera::phonetics::syllables::{Lang, lyrics_in};

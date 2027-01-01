@@ -109,7 +109,7 @@ fn is_neutral(c: char) -> bool {
 
 /// A phrase's text split into runs (its curly apostrophes already straight); `pinyin_line`: its
 /// sentence is a line of pinyin, so its words are Mandarin.
-fn runs(text: &str, pinyin_line: bool) -> Vec<Run> {
+fn runs(text: &str, pinyin_line: bool, lang: Lang) -> Vec<Run> {
     fn push(out: &mut Vec<Run>, latin: bool, piece: &str) {
         match (out.last_mut(), latin) {
             (Some(Run::Latin(t)), true) | (Some(Run::Mandarin(t)), false) => t.push_str(piece),
@@ -120,7 +120,10 @@ fn runs(text: &str, pinyin_line: bool) -> Vec<Run> {
     // each char's run: Some(true) the chip's, Some(false) Mandarin's, None not yet decided
     let mut latin: Vec<Option<bool>> = cs.iter().map(|&c| (!is_neutral(c) && !c.is_whitespace()).then_some(false)).collect();
     for t in latin_tokens(&cs) {
-        let l = is_number(&cs, t) || !pinyin_line;
+        let token: String = cs[t.0..t.1].iter().collect();
+        let vietnamese_word =
+            lang == Lang::Vi && !is_number(&cs, t) && !vietnamese::word(&token).is_empty();
+        let l = is_number(&cs, t) || !pinyin_line || vietnamese_word;
         latin[t.0..t.1].fill(Some(l));
     }
     // a stretch of punctuation goes to the chip's reader if a Latin word or number touches it
@@ -236,7 +239,7 @@ pub fn to_phrases(text: &str, lang: Lang, g2p: &EnglishG2P, es: &SpanishG2P, zh:
     let mut phrases = Vec::new();
     for (part, delim, pinyin_line) in phrases_of(&normalize_apostrophes(text), lang) {
         let mut phrase = SpokenPhrase::default();
-        for run in runs(&part, pinyin_line) {
+        for run in runs(&part, pinyin_line, lang) {
             match run {
                 Run::Latin(t) => {
                     let (segs, said) = latin_words(&t, lang, g2p, es);
@@ -259,7 +262,7 @@ mod tests {
     use super::*;
 
     fn kinds(text: &str) -> Vec<String> {
-        runs(text, is_pinyin_line(text, Lang::En))
+        runs(text, is_pinyin_line(text, Lang::En), Lang::En)
             .into_iter()
             .map(|r| match r {
                 Run::Mandarin(t) => format!("zh:{}", t.trim()),
@@ -290,11 +293,27 @@ mod tests {
         assert!(is_mandarin_text("hyvää 你好 päivää", Lang::Fi));
     }
 
+    #[test]
+    fn readable_vietnamese_words_beside_han_stay_vietnamese() {
+        let (g2p, zh, es) = (
+            EnglishG2P::default(),
+            MandarinLexicon::default(),
+            SpanishG2P::new(),
+        );
+        for text in ["bò 你", "bo\u{0300} 你"] {
+            let words: Vec<String> = to_phrases(text, Lang::Vi, &g2p, &es, &zh)
+                .into_iter()
+                .flat_map(|phrase| phrase.words)
+                .collect();
+            assert_eq!(words, [text.split_whitespace().next().unwrap()], "{text:?}");
+        }
+    }
+
     /// The chip's text in a line with Mandarin, phrase by phrase.
     fn latin_texts(text: &str) -> Vec<String> {
         phrases_of(&normalize_apostrophes(text), Lang::En)
             .into_iter()
-            .flat_map(|(p, _, line)| runs(&p, line))
+            .flat_map(|(p, _, line)| runs(&p, line, Lang::En))
             .filter_map(|r| match r {
                 Run::Latin(t) => Some(t.trim().to_string()),
                 Run::Mandarin(_) => None,
