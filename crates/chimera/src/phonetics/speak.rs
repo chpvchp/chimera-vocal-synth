@@ -40,6 +40,10 @@ fn is_latin(c: char) -> bool {
     (c.is_alphabetic() && matches!(c as u32, 0x41..=0x24F | 0x1E00..=0x1EFF)) || matches!(c as u32, 0x300..=0x36F)
 }
 
+fn is_digit(c: char) -> bool {
+    c.is_ascii_digit() || matches!(c as u32, 0xFF10..=0xFF19)
+}
+
 /// Whether a word of a line of pinyin is Mandarin: each hyphenated part (`ni3-hao3`) is toned pinyin,
 /// as Sing's router splits and claims it.
 fn is_pinyin(word: &str) -> bool {
@@ -53,9 +57,9 @@ fn latin_tokens(cs: &[char]) -> Vec<(usize, usize)> {
     let mut tokens = Vec::new();
     let mut i = 0;
     while i < cs.len() {
-        if is_latin(cs[i]) || cs[i].is_ascii_digit() {
+        if is_latin(cs[i]) || is_digit(cs[i]) {
             let mut j = i + 1;
-            while j < cs.len() && (is_latin(cs[j]) || cs[j].is_ascii_digit() || (matches!(cs[j], '\'' | '-') && cs.get(j + 1).is_some_and(|&c| is_latin(c) || c.is_ascii_digit()))) {
+            while j < cs.len() && (is_latin(cs[j]) || is_digit(cs[j]) || (matches!(cs[j], '\'' | '-') && cs.get(j + 1).is_some_and(|&c| is_latin(c) || is_digit(c)))) {
                 j += 1;
             }
             tokens.push((i, j));
@@ -68,7 +72,7 @@ fn latin_tokens(cs: &[char]) -> Vec<(usize, usize)> {
 }
 
 fn is_number(cs: &[char], (a, b): (usize, usize)) -> bool {
-    cs[a..b].iter().all(char::is_ascii_digit)
+    cs[a..b].iter().all(|&c| is_digit(c))
 }
 
 /// The tones written in a word: tone marks (precomposed, upper or lower case, or combining) and tone
@@ -160,7 +164,7 @@ fn phrases_of(text: &str, lang: Lang) -> Vec<(String, String, bool)> {
     let cs: Vec<char> = text.chars().collect();
     for (i, &c) in cs.iter().enumerate() {
         // a number's point or comma ("1.923,5", "3,05", "12:30") is part of the number
-        let in_number = matches!(c, '.' | ',' | ':') && i > 0 && cs[i - 1].is_ascii_digit() && cs.get(i + 1).is_some_and(char::is_ascii_digit);
+        let in_number = matches!(c, '.' | ',' | ':') && i > 0 && is_digit(cs[i - 1]) && cs.get(i + 1).is_some_and(|&next| is_digit(next));
         if is_phrase_punct(c) && !in_number {
             delim.push(c);
         } else {
@@ -322,6 +326,16 @@ mod tests {
         ] {
             assert_eq!(words(han, l), words(alone, l), "{han}");
         }
+    }
+
+    #[test]
+    fn fullwidth_numbers_beside_han_stay_with_the_selected_reader() {
+        let (g2p, zh, es) = (EnglishG2P::default(), MandarinLexicon::default(), SpanishG2P::new());
+        let words: Vec<String> = to_phrases("你好 １２３", Lang::Vi, &g2p, &es, &zh)
+            .into_iter()
+            .flat_map(|phrase| phrase.words)
+            .collect();
+        assert_eq!(words, ["một", "trăm", "hai", "mươi", "ba"]);
     }
 
     #[test]

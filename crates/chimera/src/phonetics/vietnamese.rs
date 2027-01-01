@@ -872,21 +872,40 @@ fn ascii_digit(c: char) -> Option<char> {
     }
 }
 
+fn horizontal_space(c: char) -> bool {
+    matches!(c, ' ' | '\t' | '\u{00A0}' | '\u{1680}' | '\u{2000}'..='\u{200A}' | '\u{202F}' | '\u{205F}' | '\u{3000}')
+}
+
+fn number_words_from_digits(digits: &str) -> String {
+    digits
+        .parse::<u64>()
+        .map_or_else(|_| digit_words(digits), number_words)
+}
+
 /// Đổi các cụm chữ số trong văn bản thành lời tiếng Việt (tiền lệ Finnish/Turkish/English
-/// `expand_numbers`). '-' đứng một mình (không nằm sau chữ/chữ số) là dấu số âm → "âm" + số.
+/// `expand_numbers`). Dấu chấm nhóm hàng nghìn; dấu phẩy hoặc dấu chấm thập phân đọc "phẩy";
+/// giờ `HH:MM` đọc "giờ". Dấu trừ có thể đứng cách số bởi khoảng trắng.
 fn expand_numbers(text: &str) -> String {
     let chars: Vec<char> = text.chars().collect();
     let mut out = String::with_capacity(text.len());
     let mut i = 0;
     while i < chars.len() {
         let c = chars[i];
-        let neg = (c == '-' || c == '\u{2212}')
-            && (i == 0 || !(chars[i - 1].is_alphabetic() || chars[i - 1].is_ascii_digit()))
-            && chars.get(i + 1).is_some_and(|&n| ascii_digit(n).is_some());
-        if neg || ascii_digit(c).is_some() {
-            if neg {
-                i += 1;
-                out.push_str("âm");
+        let sign_digits = if matches!(c, '-' | '\u{2212}')
+            && (i == 0 || !(chars[i - 1].is_alphabetic() || ascii_digit(chars[i - 1]).is_some()))
+        {
+            let mut j = i + 1;
+            while j < chars.len() && horizontal_space(chars[j]) {
+                j += 1;
+            }
+            chars.get(j).is_some_and(|&n| ascii_digit(n).is_some()).then_some(j)
+        } else {
+            None
+        };
+        if sign_digits.is_some() || ascii_digit(c).is_some() {
+            let negative = sign_digits.is_some();
+            if let Some(start) = sign_digits {
+                i = start;
             }
             let mut digits = String::new();
             while i < chars.len() {
@@ -894,12 +913,54 @@ fn expand_numbers(text: &str) -> String {
                 digits.push(digit);
                 i += 1;
             }
+            if negative {
+                out.push_str(" âm");
+            }
+
+            // In Vietnamese notation, a dot followed by a three-digit group separates
+            // thousands (`1.234`); other dot groups are decimals.
+            while i + 3 < chars.len() && chars[i] == '.' {
+                let group: Option<String> = chars[i + 1..i + 4]
+                    .iter()
+                    .map(|&c| ascii_digit(c))
+                    .collect();
+                if let Some(group) = group
+                    && chars.get(i + 4).is_none_or(|&c| ascii_digit(c).is_none())
+                {
+                    digits.push_str(&group);
+                    i += 4;
+                } else {
+                    break;
+                }
+            }
+
             out.push(' ');
-            let whole = digits
-                .parse::<u64>()
-                .map_or_else(|_| digit_words(&digits), number_words);
-            out.push_str(&whole);
-            if i + 1 < chars.len() && chars[i] == ',' && ascii_digit(chars[i + 1]).is_some() {
+            out.push_str(&number_words_from_digits(&digits));
+
+            // Clock time: `12:30` → "mười hai giờ ba mươi".
+            if i + 2 < chars.len()
+                && chars[i] == ':'
+                && digits.len() <= 2
+                && chars[i + 1..i + 3].iter().all(|&c| ascii_digit(c).is_some())
+                && chars.get(i + 3).is_none_or(|&c| ascii_digit(c).is_none())
+            {
+                let minutes: String = chars[i + 1..i + 3]
+                    .iter()
+                    .map(|&c| ascii_digit(c).unwrap())
+                    .collect();
+                if minutes.parse::<u8>().is_ok_and(|m| m < 60) {
+                    out.push_str(" giờ ");
+                    if minutes.starts_with('0') {
+                        out.push_str(&digit_words(&minutes));
+                    } else {
+                        out.push_str(&number_words_from_digits(&minutes));
+                    }
+                    i += 3;
+                }
+            } else if i + 1 < chars.len()
+                && matches!(chars[i], ',' | '.')
+                && ascii_digit(chars[i + 1]).is_some()
+            {
                 i += 1;
                 let mut fraction = String::new();
                 while i < chars.len() {
@@ -982,6 +1043,7 @@ where
 {
     let mut phrases = Vec::new();
     let mut buf = String::new();
+    let expanded = expand_numbers(text);
 
     let flush = |chunk: &str, punct: Option<char>, phrases: &mut Vec<Phrase>, fallback: &mut F| {
         let (segments, words) = speak_words_with_fallback(chunk, |word| fallback(word));
@@ -1002,7 +1064,7 @@ where
         });
     };
 
-    for ch in text.chars() {
+    for ch in expanded.chars() {
         // MF-2: dấu câu ASCII + full-width (，。！？；：、、 và nửa chiều ､ ｡) đều là ranh giới phrase.
         if matches!(ch, '.' | '!' | '?' | ',' | ';' | ':' | '\n' | '。' | '！' | '？' | '，' | '；' | '：' | '、' | '\u{FF64}' | '\u{FF61}') {
             flush(&buf, Some(ch), &mut phrases, &mut fallback);
@@ -1279,6 +1341,26 @@ mod tests {
             speak_words("3,05").1,
             vec!["ba", "phẩy", "không", "năm"]
         );
+    }
+
+    #[test]
+    fn phrases_expand_numbers_before_splitting_punctuation() {
+        let phrases = to_phrases("3,05");
+        assert_eq!(phrases.len(), 1);
+        assert_eq!(phrases[0].words, ["ba", "phẩy", "không", "năm"]);
+
+        let phrases = to_phrases("1.234");
+        assert_eq!(phrases.len(), 1);
+        assert_eq!(
+            phrases[0].words,
+            ["một", "nghìn", "hai", "trăm", "ba", "mươi", "bốn"]
+        );
+
+        let phrases = to_phrases("12:30");
+        assert_eq!(phrases.len(), 1);
+        assert_eq!(phrases[0].words, ["mười", "hai", "giờ", "ba", "mươi"]);
+
+        assert_eq!(speak_words("− 3").1, ["âm", "ba"]);
     }
 
     /// MF-5 repro: a raw `uə` segment under the English chip. On main the shared table had no
