@@ -1,6 +1,7 @@
 //! Rising diphthongs (Mandarin's medials as one nucleus): sung, the glide is the last of the onset
 //! (done by the beat, short) and the second vowel holds from the beat; a held melisma continues the vowel, not the glide.
-use chimera::phonetics::planner::{PlanOptions, plan_utterance};
+use chimera::anatomy::human::BodyMix;
+use chimera::phonetics::planner::{PlanOptions, is_vowel, is_vowel_for_lang, plan_utterance};
 use chimera::phonetics::sing::{NoteOnOptions, SongOptions, SungNote, plan_note_on, plan_song};
 use chimera::phonetics::syllables::Lang;
 use chimera::phonetics::{Segment, Syllable};
@@ -34,6 +35,8 @@ fn a_rising_diphthong_sings_a_short_glide_then_holds_its_vowel() {
 #[test]
 fn vietnamese_rising_nuclei_do_not_expand_in_other_speech_plans() {
     for (ipa, parts) in [("iə", ["i", "ə"]), ("ɯə", ["ɯ", "ə"])] {
+        assert!(!is_vowel(ipa, BodyMix::MALE), "{ipa} must not enter the shared vowel inventory");
+        assert!(is_vowel_for_lang(ipa, BodyMix::MALE, Lang::Vi), "{ipa} must be a Vietnamese vowel");
         let input = [Segment::new(ipa)];
         let english = plan_utterance(&input, &PlanOptions::default());
         assert_eq!(english.segments.iter().map(|s| s.ipa.as_str()).collect::<Vec<_>>(), [ipa]);
@@ -45,6 +48,21 @@ fn vietnamese_rising_nuclei_do_not_expand_in_other_speech_plans() {
             "{ipa} must expand for Vietnamese"
         );
     }
+}
+
+#[test]
+fn raw_vietnamese_nucleus_keeps_english_following_vowel_timing() {
+    let input = ["p", "iə", "t", "a"].map(Segment::new);
+    let plan = plan_utterance(
+        &input,
+        &PlanOptions { body: "male".into(), t0: 0.3, english_speech: true, ..Default::default() },
+    );
+    let a = plan.segments.iter().find(|s| s.ipa == "a").unwrap();
+    assert!(
+        (a.t0 - 0.561).abs() < 0.002,
+        "English `a` should start at 0.561 s as on main, got {:.3} s",
+        a.t0
+    );
 }
 
 #[test]

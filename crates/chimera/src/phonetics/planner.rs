@@ -114,7 +114,6 @@ pub fn expand(ipa: &str) -> Option<&'static [&'static str]> {
         // rising diphthongs: a short close glide into the main vowel (Mandarin's medials: 话 ua,
         // 天 iɛ, 学 yɛ), written as one nucleus so the glide sings on the beat, inside the note
         "ia" => &["i", "a"],
-        "iə" => &["i", "ə"],
         "iɛ" => &["i", "ɛ"],
         "iɑ" => &["i", "ɑ"],
         "iʊ" => &["i", "ʊ"],
@@ -122,7 +121,6 @@ pub fn expand(ipa: &str) -> Option<&'static [&'static str]> {
         "uo" => &["u", "o"],
         "uɑ" => &["u", "ɑ"],
         "uə" => &["u", "ə"],
-        "ɯə" => &["ɯ", "ə"],
         "yɛ" => &["y", "ɛ"],
         // Mandarin's er: a central (er4: open) start, the r-colouring arriving in the held vowel
         "əɝ" => &["ə", "ɝ"],
@@ -154,8 +152,11 @@ pub fn expand(ipa: &str) -> Option<&'static [&'static str]> {
 }
 
 pub fn expand_for_lang(ipa: &str, lang: super::syllables::Lang) -> Option<&'static [&'static str]> {
-    if lang != super::syllables::Lang::Vi && matches!(ipa, "iə" | "ɯə") {
-        return None;
+    if matches!(ipa, "iə" | "ɯə") {
+        return (lang == super::syllables::Lang::Vi).then_some(match ipa {
+            "iə" => &["i", "ə"],
+            _ => &["ɯ", "ə"],
+        });
     }
     expand(ipa)
 }
@@ -244,9 +245,21 @@ pub(in crate::phonetics) fn vowel_blend(ipa: &str) -> Option<(&'static str, &'st
 }
 
 pub fn is_vowel(ipa: &str, body: BodyMix) -> bool {
+    is_vowel_with_expansion(ipa, body, expand(ipa))
+}
+
+pub fn is_vowel_for_lang(ipa: &str, body: BodyMix, lang: super::syllables::Lang) -> bool {
+    is_vowel_with_expansion(ipa, body, expand_for_lang(ipa, lang))
+}
+
+fn is_vowel_with_expansion(
+    ipa: &str,
+    body: BodyMix,
+    expansion: Option<&'static [&'static str]>,
+) -> bool {
     let t = vowel_table();
     body.weights().iter().any(|(b, w)| *w > 0.0 && t.get(b.as_str()).is_some_and(|t| t.contains_key(ipa)))
-        || expand(ipa).is_some()
+        || expansion.is_some()
         || vowel_blend(ipa).is_some()
 }
 
@@ -455,7 +468,7 @@ struct Span {
 }
 
 /// Whether this stop starts a word/component onset or a stressed syllable's onset.
-fn english_stop_aspirates(input: &[Segment], i: usize, body: BodyMix) -> bool {
+fn english_stop_aspirates(input: &[Segment], i: usize, body: BodyMix, lang: super::syllables::Lang) -> bool {
     let word_initial = i == 0 || input[i].component_start
         || input[i - 1].word_end == Some(true) || input[i - 1].ipa == "_";
     for j in i + 1..input.len() {
@@ -463,7 +476,7 @@ fn english_stop_aspirates(input: &[Segment], i: usize, body: BodyMix) -> bool {
         if input[j - 1].word_end == Some(true) || next.component_start || next.ipa == "_" {
             break;
         }
-        if is_vowel(&next.ipa, body) {
+        if is_vowel_for_lang(&next.ipa, body, lang) {
             let after_onset_s = !word_initial && input[i - 1].ipa == "s"
                 && is_english_onset(&input[i - 1..j]);
             return (word_initial || next.stress.unwrap_or(0) > 0) && !after_onset_s;
@@ -499,7 +512,7 @@ pub(super) fn plan_utterance_indexed(
     let english_speech: Vec<bool> = input.iter().map(|s| speech && (o.english_speech || s.english)).collect();
     // durations by the Klatt rules, on whole segments (diphthongs before they are split)
     let mut durs = speech_durations(input, |s| {
-        if is_vowel(&s.ipa, body) {
+        if is_vowel_for_lang(&s.ipa, body, o.lang) {
             return SegInfo { vowel: true, ..Default::default() };
         }
         let d = phoneme(&s.ipa, body);
@@ -514,7 +527,7 @@ pub(super) fn plan_utterance_indexed(
                 return None;
             }
             let stop = phoneme(&s.ipa, body).is_some_and(|p| p.manner == Manner::Stop && p.voicing == Voicing::Voiceless);
-            stop.then(|| english_stop_aspirates(input, i, body))
+            stop.then(|| english_stop_aspirates(input, i, body, o.lang))
         });
         TimedSegment {
             ipa: &s.ipa,

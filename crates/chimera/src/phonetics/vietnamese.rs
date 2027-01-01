@@ -1198,8 +1198,14 @@ mod tests {
         assert_eq!(tieng.onset[0].ipa, "t");
         assert_eq!(tieng.nucleus.ipa, "iə");
         assert_eq!(tieng.coda[0].ipa, "ŋ");
-        assert_eq!(super::super::planner::onglide("iə"), Some("i"));
-        assert_eq!(super::super::planner::held_vowel("iə"), "ə");
+        assert_eq!(
+            super::super::planner::onglide_for_lang("iə", super::super::syllables::Lang::Vi),
+            Some("i")
+        );
+        assert_eq!(
+            super::super::planner::held_vowel_for_lang("iə", super::super::syllables::Lang::Vi),
+            "ə"
+        );
         assert_eq!(
             super::super::durations::inherent_ms_lang("iə", super::super::syllables::Lang::Vi),
             Some((230.0, 120.0))
