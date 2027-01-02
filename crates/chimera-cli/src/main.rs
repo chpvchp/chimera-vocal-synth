@@ -26,18 +26,15 @@ usage: chimera <command> [args] [--float]
   render polish  <out> [\"Polski tekst.\"] [male|female|child]
   render song    [outdir] [male|female|child]
   render notes   <in.json> <out> [male|female|child] [--artic tracks.json] [--tele voice.tele]
-                 (melody file; midi <= 0 is a rest; \"lang\": \"tr\", \"es\", \"fi\" or \"vi\" reads Latin script accordingly;
-                 (melody file; midi <= 0 is a rest; \"lang\": \"tr\", \"es\", \"fi\" or \"pl\" reads Latin script accordingly;
+                 (melody file; midi <= 0 is a rest; \"lang\": \"tr\", \"es\", \"fi\", \"pl\" or \"vi\" reads Latin script accordingly;
                  \"dialect\": \"neutro\", \"rioplatense\", or \"castellano\" selects Spanish;
                  --artic also writes the articulators at 100 Hz)
   render beatbox [outdir] [preset name | pattern] [male|female|child] [bpm] [bars]
   render creature [creatureId] [outdir]
   render vowels  [male|female|child] [out]
-  syllables      \"lyrics\" [en|tr|es|fi|vi] [--dialect neutro|rioplatense|castellano]
+  syllables      \"lyrics\" [en|tr|es|fi|pl|vi] [--dialect neutro|rioplatense|castellano]
                  (what the language front ends read: one JSON syllable per sung
-                 note; es/tr/fi/vi read Latin script as Spanish, Turkish, Finnish or Vietnamese)
-  syllables      \"lyrics\" [en|tr|es|fi|pl] [--dialect neutro|rioplatense|castellano]
-                 note; es/tr/fi/pl read Latin script as Spanish, Turkish, Finnish or Polish)
+                 note; es/tr/fi/pl/vi read Latin script as Spanish, Turkish, Finnish, Polish or Vietnamese)
   diagnose       [outdir]
   compare csd    [csd-dir] [outdir] [--songs a|b|all|en001a,…] [--body female] [--jobs n]
                  [--against earlier/score.json]  (score.json: distance to the singer, and the verdict)
@@ -142,15 +139,13 @@ fn run(args: Vec<String>) -> Result<(), String> {
                 Some("tr") => Lang::Tr,
                 Some("es") => Lang::Es,
                 Some("fi") => Lang::Fi,
+                Some("pl") => Lang::Pl,
                 Some("vi") => Lang::Vi,
-                Some(l) => return Err(format!("no front end for {l}: en, tr, es, fi or vi")),
+                Some(l) => return Err(format!("no front end for {l}: en, tr, es, fi, pl or vi")),
             };
             // options start after the positionals: the lyrics argument may itself be "--dialect"
             let first_option = if args.get(2).map(String::as_str) == Some("--dialect") { 2 } else { 3 };
-            // a dialect is Spanish; for en/tr/fi/vi `--dialect` is ignored, not rejected
-                Some("pl") => Lang::Pl,
-                Some(l) => return Err(format!("no front end for {l}: en, tr, es, fi or pl")),
-            // a dialect is Spanish; for en/tr/fi/pl `--dialect` is ignored, not rejected
+            // a dialect is Spanish; for en/tr/fi/pl/vi `--dialect` is ignored, not rejected
             let dialect = match lang {
                 Lang::Es => match args.iter().enumerate().skip(first_option).find(|(_, x)| *x == "--dialect") {
                     None => None,

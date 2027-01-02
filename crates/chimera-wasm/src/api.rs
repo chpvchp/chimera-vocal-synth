@@ -15,8 +15,7 @@ use chimera::phonetics::english::EnglishG2P;
 use chimera::phonetics::mandarin::MandarinLexicon;
 use chimera::phonetics::spanish::SpanishG2P;
 use chimera::phonetics::syllables::{Lang, lyrics_in};
-use chimera::phonetics::{Segment, Syllable, california, finnish, ipa, songs, turkish, vietnamese, vowel_data};
-use chimera::phonetics::{Segment, Syllable, california, finnish, ipa, polish, songs, turkish, vowel_data};
+use chimera::phonetics::{Segment, Syllable, california, finnish, ipa, polish, songs, turkish, vietnamese, vowel_data};
 use chimera::voice::human_airway::HumanAirway;
 use serde_json::{Value, json};
 use std::cell::RefCell;
@@ -154,8 +153,8 @@ fn dispatch(st: &mut State, req: &Value) -> Res {
                     es.to_phrases(&text)
                 }
                 Lang::Fi => finnish::to_phrases(&text),
-                Lang::Vi => vietnamese::to_phrases(&text),
                 Lang::Pl => polish::to_phrases(&text),
+                Lang::Vi => vietnamese::to_phrases(&text),
             };
             to_json(&phrases)
         }
@@ -172,8 +171,8 @@ fn dispatch(st: &mut State, req: &Value) -> Res {
                     to_json(&es.word(&word, reduce))
                 }
                 Lang::Fi => to_json(&finnish::word(&word)),
-                Lang::Vi => to_json(&vietnamese::word(&word)),
                 Lang::Pl => to_json(&polish::word(&word)),
+                Lang::Vi => to_json(&vietnamese::word(&word)),
             }
         }
         "californiaSpeech" => to_json(&california::read(&st.g2p, &arg::<String>(req, "text")?, &arg::<PlanOptions>(req, "options")?)),
@@ -181,8 +180,7 @@ fn dispatch(st: &mut State, req: &Value) -> Res {
             st.mandarin.load(&arg::<String>(req, "text")?);
             Ok(json!(true))
         }
-        // every built-in front end: pinyin, English, Turkish, Spanish, Finnish or Vietnamese (`lang`, the
-        // every built-in front end: pinyin, English, Turkish, Spanish, Finnish or Polish (`lang`, the
+        // every built-in front end: pinyin, English, Turkish, Spanish, Finnish, Polish or Vietnamese (`lang`, the
         // language of Latin-script words; unset: English), Korean, Russian, and Mandarin once its
         // lexicon is loaded
         "lyricsToSyllables" => {

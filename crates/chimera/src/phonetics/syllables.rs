@@ -8,8 +8,8 @@
 //! and the spelling is split to match for display ("twin-kle"). Hangul words go to
 //! [`super::korean`], one syllable per block, Cyrillic words to [`super::russian`], kana to
 //! [`super::japanese`], one mora per note. Latin script is English unless the player chooses
-//! Turkish, Spanish, Finnish, Polish or Vietnamese ([`Lang`]): the script can't tell them apart. Typed
-//! hyphens force syllable breaks; a lone "-" (or "~") holds the previous vowel
+//! Turkish, Spanish, Finnish, Polish or Vietnamese ([`Lang`]): the script can't tell
+//! them apart. Typed hyphens force syllable breaks; a lone "-" (or "~") holds the previous vowel
 //! onto the next note (melisma), as in vocaloid editors.
 
 use crate::anatomy::human::BodyMix;
@@ -19,8 +19,8 @@ use super::korean::Korean;
 use super::mandarin::{Mandarin, MandarinLexicon, Pinyin};
 use super::russian::Russian;
 use super::finnish::Finnish;
-use super::vietnamese::Vietnamese;
 use super::polish::{MarkedPinyin, Polish};
+use super::vietnamese::Vietnamese;
 use super::turkish::Turkish;
 use super::planner::is_vowel;
 use super::{Segment, Syllable};
@@ -563,8 +563,8 @@ pub enum Lang {
     Tr,
     Es,
     Fi,
-    Vi,
     Pl,
+    Vi,
 }
 
 /// Lyrics → sung syllables through every built-in front end, with Latin script read as `lang`:
@@ -589,15 +589,15 @@ pub fn lyrics_in(text: &str, g2p: &impl WordSource, zh: &MandarinLexicon, lang: 
             super::finnish::adjust_boundaries(&mut out);
             out
         }
+        Lang::Pl => {
+            let nfc = super::polish::normalize_nfc(text);
+            read_lyrics(&nfc, &[&MarkedPinyin, &Polish, &Korean, &Russian, &Japanese, &Mandarin(zh)])
+        }
         // Vietnamese before pinyin: "chào", "mà" are both, and the selected language wins. A word
         // carrying a pinyin-only tone mark ("nǐ") is declined by Vietnamese, so it stays pinyin.
         Lang::Vi => {
             let front_ends: [&dyn FrontEnd; 6] = [&Vietnamese, &Pinyin, &Korean, &Russian, &Japanese, &Mandarin(zh)];
             read_vietnamese_lyrics(text, &front_ends)
-        }
-        Lang::Pl => {
-            let nfc = super::polish::normalize_nfc(text);
-            read_lyrics(&nfc, &[&MarkedPinyin, &Polish, &Korean, &Russian, &Japanese, &Mandarin(zh)])
         }
     }
 }

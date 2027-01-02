@@ -203,8 +203,8 @@ fn latin_words(text: &str, lang: Lang, g2p: &EnglishG2P, es: &SpanishG2P) -> (Ve
         Lang::Tr => turkish::speak_words(text),
         Lang::Es => es.speak_words(text),
         Lang::Fi => finnish::speak_words(text),
-        Lang::Vi => vietnamese::speak_words_with_fallback(text, |word| english_fallback(word, g2p)),
         Lang::Pl => polish::speak_words(text),
+        Lang::Vi => vietnamese::speak_words_with_fallback(text, |word| english_fallback(word, g2p)),
         Lang::En => {
             let (mut segs, said) = g2p.speak_words(text);
             for s in &mut segs {
@@ -234,8 +234,8 @@ pub fn to_phrases(text: &str, lang: Lang, g2p: &EnglishG2P, es: &SpanishG2P, zh:
             Lang::Tr => turkish::to_phrases(text),
             Lang::Es => es.to_phrases(text),
             Lang::Fi => finnish::to_phrases(text),
-            Lang::Vi => vietnamese::to_phrases_with_fallback(&normalize_apostrophes(text), |word| english_fallback(word, g2p)),
             Lang::Pl => polish::to_phrases(text),
+            Lang::Vi => vietnamese::to_phrases_with_fallback(&normalize_apostrophes(text), |word| english_fallback(word, g2p)),
         };
     }
     let mut phrases = Vec::new();
