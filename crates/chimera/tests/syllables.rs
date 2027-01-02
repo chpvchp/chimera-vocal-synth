@@ -492,6 +492,10 @@ fn vietnamese_leaves_pinyin_it_cannot_read_and_closes_the_last_sung_word() {
         assert_eq!(read(text).iter().map(|s| s.word_end).collect::<Vec<_>>(), [true, true], "{text}");
     }
     assert!(!read("chào-bạn")[0].word_end);
+    // quoted words are themselves
+    let quoted = read("\u{2018}chào\u{2019} 'bạn'");
+    assert_eq!(quoted.iter().map(|s| s.text.as_str()).collect::<Vec<_>>(), ["chào", "bạn"]);
+    assert_eq!(quoted[0].onset, read("chào")[0].onset);
 }
 
 /// MF-4 repro (issue 7): "hệ2" sang nothing under VI — Vietnamese declines the digit, Pinyin

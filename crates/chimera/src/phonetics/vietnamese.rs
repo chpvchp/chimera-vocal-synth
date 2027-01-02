@@ -718,6 +718,7 @@ impl FrontEnd for Vietnamese {
         let mut out = Vec::new();
         let parts: Vec<&str> = tok
             .split('-')
+            .map(|p| p.trim_matches('\'')) // quoted: 'chào'
             .filter(|p| p.chars().any(is_vi_letter))
             .collect();
         let last = parts.len().saturating_sub(1);
@@ -961,7 +962,7 @@ fn expand_numbers(text: &str) -> String {
     while i < chars.len() {
         let c = chars[i];
         let sign_digits = if matches!(c, '-' | '\u{2212}')
-            && (i == 0 || !(chars[i - 1].is_alphabetic() || matches!(chars[i - 1], '\u{300}'..='\u{36F}') || ascii_digit(chars[i - 1]).is_some()))
+            && (i == 0 || !(chars[i - 1].is_alphabetic() || matches!(chars[i - 1], '₫' | '\u{300}'..='\u{36F}') || ascii_digit(chars[i - 1]).is_some()))
         {
             let mut j = i + 1;
             if c == '\u{2212}' {
@@ -1060,8 +1061,8 @@ fn expand_numbers(text: &str) -> String {
                 }
             }
             // a price: "100.000đ", "100.000 ₫"
-            let k = i + usize::from(chars.get(i).is_some_and(|&c| horizontal_space(c)));
-            if matches!(chars.get(k), Some('đ' | 'Đ' | '₫')) && chars.get(k + 1).is_none_or(|&c| !(is_vi_letter(c) || is_vi_combining_mark(c) || c == '\'')) {
+            let k = i + chars[i..].iter().take_while(|&&c| horizontal_space(c)).count();
+            if matches!(chars.get(k), Some('đ' | 'Đ' | '₫')) && chars.get(k + 1).is_none_or(|&c| !(is_vi_letter(c) || is_vi_combining_mark(c))) {
                 out.push_str(" đồng");
                 i = k + 1;
             }
@@ -1567,6 +1568,8 @@ mod tests {
             ("100.000đ", "một trăm nghìn đồng"),
             ("100.000 ₫", "một trăm nghìn đồng"),
             ("1,5đ.", "một phẩy năm đồng"),
+            ("giá '100.000  ₫'.", "giá một trăm nghìn đồng"),
+            ("100.000₫-200.000₫", "một trăm nghìn đồng hai trăm nghìn đồng"),
             ("5 đi", "năm đi"),
             ("5 đường", "năm đường"),
         ] {
