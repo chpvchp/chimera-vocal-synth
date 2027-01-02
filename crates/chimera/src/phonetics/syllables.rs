@@ -609,7 +609,7 @@ fn is_vietnamese_router_char(c: char) -> bool {
 }
 
 fn read_vietnamese_lyrics(text: &str, front_ends: &[&dyn FrontEnd]) -> Vec<Syllable> {
-    let chars: Vec<char> = text.chars().collect();
+    let chars: Vec<char> = super::english::normalize_apostrophes(text).chars().collect();
     let mut out = Vec::new();
     let mut start = 0;
 
@@ -625,7 +625,7 @@ fn read_vietnamese_lyrics(text: &str, front_ends: &[&dyn FrontEnd]) -> Vec<Sylla
             read_lyrics_into(&part, front_ends, &mut out);
             // the hyphen joins two words into one when both sing: the word it touches on the left,
             // and the one right after it ("xin-chào", not "chào-world. bạn" or "λ-chào")
-            let after: String = chars[i + 1..].iter().take_while(|&&c| is_vietnamese_router_char(c)).collect();
+            let after: String = chars[i + 1..].iter().take_while(|&&c| is_vietnamese_router_char(c) || c == '\'').collect();
             if out.len() > before
                 && let Some(last) = out.last_mut()
                 && part.ends_with(&last.text)

@@ -295,6 +295,9 @@ fn the_digit_retry_does_not_hide_the_letters_after_it() {
     assert_eq!(read("covid19b"), ["co", "vid"]);
     // and the plain trailing case still works (nothing follows the number)
     assert_eq!(read("Hola2"), ["Ho", "la"]);
+    // after a letter pinyin doesn't have, too: pinyin's shorter scan ("ni") hid the digit, and only
+    // "o" was sung
+    assert_eq!(read("niño2"), ["ni", "ño"]);
 }
 
 /// The plain-IPA falling diphthongs Spanish spells as two plain vowels (aire, oigo) are Spanish's
@@ -473,6 +476,22 @@ fn multiplication_sign_does_not_join_vietnamese_lyrics() {
     let sung = lyrics_in("chào×bạn", &g2p, &MandarinLexicon::new(), Lang::Vi);
     assert_eq!(sung.len(), 2, "{sung:?}");
     assert_eq!(sung.iter().map(|s| s.text.as_str()).collect::<Vec<_>>(), ["chào", "bạn"]);
+}
+
+/// Toned pinyin that isn't a Vietnamese word is pinyin, as in Speak; a word that is both stays
+/// Vietnamese. A word that isn't sung doesn't leave the one joined to it open.
+#[test]
+fn vietnamese_leaves_pinyin_it_cannot_read_and_closes_the_last_sung_word() {
+    use chimera::phonetics::mandarin::MandarinLexicon;
+    use chimera::phonetics::syllables::{Lang, lyrics_in};
+
+    let read = |text: &str| lyrics_in(text, &|_: &str, _: bool| Vec::<Segment>::new(), &MandarinLexicon::new(), Lang::Vi);
+    assert_eq!(read("xuéxiào").iter().map(|s| s.text.as_str()).collect::<Vec<_>>(), ["xué", "xiào"]);
+    assert_eq!(read("mà").len(), 1);
+    for text in ["chào-bạn's ~", "chào-bạn\u{2019}s ~"] {
+        assert_eq!(read(text).iter().map(|s| s.word_end).collect::<Vec<_>>(), [true, true], "{text}");
+    }
+    assert!(!read("chào-bạn")[0].word_end);
 }
 
 /// MF-4 repro (issue 7): "hệ2" sang nothing under VI — Vietnamese declines the digit, Pinyin

@@ -1,5 +1,6 @@
 use std::borrow::Cow;
 
+use super::mandarin::Pinyin;
 use super::syllables::{is_pinyin_only, FrontEnd};
 use super::{Intonation, Phrase, Segment, Syllable};
 
@@ -567,6 +568,8 @@ fn split_rhyme(rhyme: &str) -> Option<(Vec<ViSegment>, ViSegment, Vec<ViSegment>
         "ê" => "e",
         "i" | "y" => "i",
         "o" => "ɔ",
+        // "xoong", "soóc"; not "moon" or "root", which are English
+        "oo" if matches!(r, "oong" | "ooc") => "ɔ",
         "ô" => "o",
         "ơ" => "ɤ",
         "u" => "u",
@@ -698,11 +701,9 @@ impl FrontEnd for Vietnamese {
         // ǜ, ā ē ī ō ū and their capitals) is pinyin's, not Vietnamese's. Vietnamese tone marks
         // (à è ì ò ù and their capitals) ARE Vietnamese letters, so "chào"/"mà" stay claimed here:
         // they are valid pinyin too, and the selected language wins.
-        // Known limit: words carrying only the sắc/huyền marks (á é í ó ú / à è ì ò ù) are
-        // Vietnamese letters, so Vietnamese still claims them under VI — "dìdi", "xuéxiào",
-        // "shàngkè" read as Vietnamese (one syllable each), not two Mandarin syllables. Telling
-        // them apart needs a dictionary the router lacks; accepted trade-off (MF-4).
+        // Toned pinyin Vietnamese can't read as a word ("xuéxiào", "dìdi") is pinyin's too.
         !word.chars().any(|c| c.is_ascii_digit() || (is_pinyin_only(c) && !is_vi_letter(c)))
+            && (!Pinyin.claims(word) || !self.word(word).is_empty())
     }
 
     /// Speak filters digits after Vietnamese words ("hệ2"); this front end retries without them
@@ -898,7 +899,7 @@ fn digit_words(digits: &str) -> String {
         .join(" ")
 }
 
-fn ascii_digit(c: char) -> Option<char> {
+pub(crate) fn ascii_digit(c: char) -> Option<char> {
     if c.is_ascii_digit() {
         Some(c)
     } else {
@@ -919,24 +920,34 @@ fn number_words_from_digits(digits: &str) -> String {
 }
 
 /// A phone number written in groups from `i` ("091 234 5678", "0912.345.678"): a first group of at
-/// least three digits that starts with 0, ten or eleven digits in all. Its digits, and where it ends.
+/// least three digits that starts with 0, each other group of at least two, ten or eleven digits in
+/// all. Its digits, and where it ends; a number after it ("091 234 5678 42") is not part of it.
 fn phone_number(chars: &[char], i: usize) -> Option<(String, usize)> {
-    let (mut digits, mut j, mut first) = (String::new(), i, 0);
+    let digit = |j: usize| chars.get(j).copied().and_then(ascii_digit);
+    if digit(i) != Some('0') {
+        return None;
+    }
+    let (mut digits, mut j, mut phone) = (String::new(), i, None);
     loop {
-        while let Some(d) = chars.get(j).copied().and_then(ascii_digit) {
+        let before = digits.len();
+        while let Some(d) = digit(j)
+            && digits.len() <= 11
+        {
             digits.push(d);
             j += 1;
         }
-        if first == 0 {
-            first = digits.len();
+        let group = digits.len() - before;
+        if group < if before == 0 { 3 } else { 2 } || digits.len() > 11 {
+            return phone;
         }
-        let more = matches!(chars.get(j), Some(' ' | '\u{A0}' | '.' | '-')) && chars.get(j + 1).copied().and_then(ascii_digit).is_some();
-        if !more {
-            break;
+        if digits.len() >= 10 {
+            phone = Some((digits.clone(), j));
+        }
+        if !(matches!(chars.get(j), Some(' ' | '\u{A0}' | '.' | '-')) && digit(j + 1).is_some()) {
+            return phone;
         }
         j += 1;
     }
-    (digits.starts_with('0') && first >= 3 && matches!(digits.len(), 10 | 11)).then_some((digits, j))
 }
 
 /// Đổi các cụm chữ số trong văn bản thành lời tiếng Việt (tiền lệ Finnish/Turkish/English
@@ -1028,15 +1039,31 @@ fn expand_numbers(text: &str) -> String {
                 && matches!(chars[i], ',' | '.')
                 && ascii_digit(chars[i + 1]).is_some()
             {
-                i += 1;
-                let mut fraction = String::new();
-                while i < chars.len() {
-                    let Some(digit) = ascii_digit(chars[i]) else { break };
-                    fraction.push(digit);
-                    i += 1;
+                // one group is a fraction ("3.14"); more are a date or a version ("01.02.2027")
+                let mut groups: Vec<String> = Vec::new();
+                while matches!(chars[i], ',' | '.') && (groups.is_empty() || chars[i] == '.') && chars.get(i + 1).is_some_and(|&c| ascii_digit(c).is_some()) {
+                    let group: String = chars[i + 1..].iter().map_while(|&c| ascii_digit(c)).collect();
+                    i += 1 + group.len();
+                    groups.push(group);
+                    if i >= chars.len() {
+                        break;
+                    }
                 }
-                out.push_str(" phẩy ");
-                out.push_str(&digit_words(&fraction));
+                if let [fraction] = &groups[..] {
+                    out.push_str(" phẩy ");
+                    out.push_str(&digit_words(fraction));
+                } else {
+                    for group in &groups {
+                        out.push(' ');
+                        out.push_str(&number_words_from_digits(group));
+                    }
+                }
+            }
+            // a price: "100.000đ", "100.000 ₫"
+            let k = i + usize::from(chars.get(i).is_some_and(|&c| horizontal_space(c)));
+            if matches!(chars.get(k), Some('đ' | 'Đ' | '₫')) && chars.get(k + 1).is_none_or(|&c| !(is_vi_letter(c) || is_vi_combining_mark(c) || c == '\'')) {
+                out.push_str(" đồng");
+                i = k + 1;
             }
             out.push(' ');
         } else {
@@ -1075,7 +1102,7 @@ where
             continue;
         }
         for part in token.split('-').filter(|p| p.chars().any(is_vi_letter)) {
-            let display = part.to_string();
+            let display = part.trim_matches('\'').to_string();
             let normalized = compose_vietnamese(&display);
             let clean: String = normalized.chars().filter(|c| is_vi_letter(*c)).collect();
             if clean.is_empty() {
@@ -1084,7 +1111,8 @@ where
             // MF-2: từ không đọc được (vần không ánh xạ được nguyên âm) → `word()` trả rỗng
             // (clean đã khác rỗng nên rỗng ⟺ không đọc được) → skip, không đoán "a". Cùng một
             // parser `word_to_syllable` với Sing nên hai đường không lệch nhau.
-            let segs = word(&clean);
+            // An apostrophe inside a word is another language's ("I'm" is not "im").
+            let segs = if display.contains('\'') { Vec::new() } else { word(&clean) };
             if !segs.is_empty() {
                 all_segs.extend(segs);
                 words.push(display);
@@ -1522,6 +1550,49 @@ mod tests {
         // a true minus still reads "âm": ASCII hugs the number, U+2212 may stand apart
         assert_eq!(expand_numbers("-10").trim(), "âm mười");
         assert_eq!(expand_numbers("− 3").trim(), "âm ba");
+    }
+
+    /// A number after a phone number is its own; a date or a version isn't a decimal; đ after a
+    /// number is its currency.
+    #[test]
+    fn phone_numbers_dates_and_prices() {
+        let said = |t: &str| speak_words(t).1.join(" ");
+        for (text, words) in [
+            ("091.234.5678 42", "không chín một hai ba bốn năm sáu bảy tám bốn mươi hai"),
+            ("091 234 5678 42", "không chín một hai ba bốn năm sáu bảy tám bốn mươi hai"),
+            ("01.02.2027", "không một không hai hai nghìn không trăm hai mươi bảy"),
+            ("1.2.3", "một hai ba"),
+            ("3.14", "ba phẩy một bốn"),
+            ("1.234,5", "một nghìn hai trăm ba mươi bốn phẩy năm"),
+            ("100.000đ", "một trăm nghìn đồng"),
+            ("100.000 ₫", "một trăm nghìn đồng"),
+            ("1,5đ.", "một phẩy năm đồng"),
+            ("5 đi", "năm đi"),
+            ("5 đường", "năm đường"),
+        ] {
+            assert_eq!(said(text), words, "{text}");
+        }
+    }
+
+    /// "xoong" and "soóc" are Vietnamese; "moon" is English.
+    #[test]
+    fn oo_is_a_vowel_before_ng_and_c_only() {
+        let ipa = |t: &str| word(t).iter().map(|s| s.ipa.clone()).collect::<Vec<_>>().join(" ");
+        assert_eq!(ipa("xoong"), "s ɔ ŋ");
+        assert_eq!(ipa("soóc"), "s ɔ k");
+        assert!(word("moon").is_empty() && word("book").is_empty());
+    }
+
+    /// "I'm" is not the Vietnamese word "im".
+    #[test]
+    fn a_word_with_an_apostrophe_goes_to_the_fallback() {
+        let mut asked = Vec::new();
+        let said = speak_words_with_fallback("I'm 'chào' im", |w| {
+            asked.push(w.to_string());
+            (Vec::new(), Vec::new())
+        });
+        assert_eq!(asked, ["I'm"]);
+        assert_eq!(said.1, ["chào", "im"]);
     }
 
     /// Review 3: a leading zero makes a digit string read one digit at a time, and its dot a

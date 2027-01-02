@@ -40,10 +40,6 @@ fn is_latin(c: char) -> bool {
     (c.is_alphabetic() && matches!(c as u32, 0x41..=0x24F | 0x1E00..=0x1EFF)) || matches!(c as u32, 0x300..=0x36F)
 }
 
-fn is_digit(c: char) -> bool {
-    c.is_ascii_digit() || matches!(c as u32, 0xFF10..=0xFF19)
-}
-
 /// Whether a word of a line of pinyin is Mandarin: each hyphenated part (`ni3-hao3`) is toned pinyin,
 /// as Sing's router splits and claims it.
 fn is_pinyin(word: &str) -> bool {
@@ -57,9 +53,9 @@ fn latin_tokens(cs: &[char]) -> Vec<(usize, usize)> {
     let mut tokens = Vec::new();
     let mut i = 0;
     while i < cs.len() {
-        if is_latin(cs[i]) || is_digit(cs[i]) {
+        if is_latin(cs[i]) || cs[i].is_ascii_digit() {
             let mut j = i + 1;
-            while j < cs.len() && (is_latin(cs[j]) || is_digit(cs[j]) || (matches!(cs[j], '\'' | '-') && cs.get(j + 1).is_some_and(|&c| is_latin(c) || is_digit(c)))) {
+            while j < cs.len() && (is_latin(cs[j]) || cs[j].is_ascii_digit() || (matches!(cs[j], '\'' | '-') && cs.get(j + 1).is_some_and(|&c| is_latin(c) || c.is_ascii_digit()))) {
                 j += 1;
             }
             tokens.push((i, j));
@@ -72,7 +68,7 @@ fn latin_tokens(cs: &[char]) -> Vec<(usize, usize)> {
 }
 
 fn is_number(cs: &[char], (a, b): (usize, usize)) -> bool {
-    cs[a..b].iter().all(|&c| is_digit(c))
+    cs[a..b].iter().all(char::is_ascii_digit)
 }
 
 /// The tones written in a word: tone marks (precomposed, upper or lower case, or combining) and tone
@@ -167,7 +163,7 @@ fn phrases_of(text: &str, lang: Lang) -> Vec<(String, String, bool)> {
     let cs: Vec<char> = text.chars().collect();
     for (i, &c) in cs.iter().enumerate() {
         // a number's point or comma ("1.923,5", "3,05", "12:30") is part of the number
-        let in_number = matches!(c, '.' | ',' | ':') && i > 0 && is_digit(cs[i - 1]) && cs.get(i + 1).is_some_and(|&next| is_digit(next));
+        let in_number = matches!(c, '.' | ',' | ':') && i > 0 && cs[i - 1].is_ascii_digit() && cs.get(i + 1).is_some_and(char::is_ascii_digit);
         if is_phrase_punct(c) && !in_number {
             delim.push(c);
         } else {
@@ -239,7 +235,10 @@ pub fn to_phrases(text: &str, lang: Lang, g2p: &EnglishG2P, es: &SpanishG2P, zh:
         };
     }
     let mut phrases = Vec::new();
-    for (part, delim, pinyin_line) in phrases_of(&normalize_apostrophes(text), lang) {
+    let text = normalize_apostrophes(text);
+    // Vietnamese reads full-width digits too; the other chips leave them alone
+    let text = if lang == Lang::Vi { text.chars().map(|c| vietnamese::ascii_digit(c).unwrap_or(c)).collect() } else { text };
+    for (part, delim, pinyin_line) in phrases_of(&text, lang) {
         let mut phrase = SpokenPhrase::default();
         for run in runs(&part, pinyin_line, lang) {
             match run {
@@ -358,6 +357,17 @@ mod tests {
             .flat_map(|phrase| phrase.words)
             .collect();
         assert_eq!(words, ["một", "trăm", "hai", "mươi", "ba"]);
+    }
+
+    /// The other chips leave full-width digits alone: "１.２" still parts a phrase, and "nǐ５" is nǐ.
+    #[test]
+    fn fullwidth_digits_are_numbers_only_in_vietnamese() {
+        let (g2p, zh, es) = (EnglishG2P::default(), MandarinLexicon::default(), SpanishG2P::new());
+        for lang in [Lang::En, Lang::Tr, Lang::Es, Lang::Fi, Lang::Pl] {
+            assert_eq!(phrases_of("你好 １.２ hello", lang).len(), 2, "{lang:?}");
+            let phrases = to_phrases("好 nǐ５", lang, &g2p, &es, &zh);
+            assert!(phrases[0].segments.iter().any(|s| s.pitch.is_some()), "{lang:?}: nǐ has its tone");
+        }
     }
 
     #[test]
