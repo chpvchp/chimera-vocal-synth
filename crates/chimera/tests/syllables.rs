@@ -433,6 +433,10 @@ fn a_hyphen_joins_only_two_sung_parts() {
 
     // The part after the hyphen sings nothing: chào ends its word.
     assert_eq!(ends("chào-world"), vec![("chào".to_string(), true)]);
+    // nor does a later word, or a held note, count as that part
+    for (text, next) in [("chào-world. bạn", "bạn"), ("chào-world bạn", "bạn"), ("chào-123 ~", "~")] {
+        assert_eq!(ends(text), vec![("chào".to_string(), true), (next.to_string(), true)], "{text}");
+    }
     // The hyphen sits behind an unclaimed λ: bạn's word end survives the punctuation.
     assert_eq!(
         ends("bạn. λ-chào"),

@@ -141,8 +141,10 @@ fn erhua_merges_into_the_syllable_before() {
     assert_eq!(shown("女儿"), "女=ny 儿=ʔəɝ");
     assert_eq!(shown("儿子"), "儿=ʔəɝ 子=ts˭ɿ");
     // pinyin's r
-    let p: Vec<String> = typed("nǎr yìdiǎnr").into_iter().map(|x| x.1).collect();
-    assert_eq!(p, ["naɻ", "i", "t˭iɛɻ"]);
+    let p: Vec<String> = typed("nǎr yìdiǎnr niúr").into_iter().map(|x| x.1).collect();
+    // niúr (牛儿): the i goes back to the onset. iə is a nucleus only in Vietnamese, and planned
+    // here it was no vowel at all
+    assert_eq!(p, ["naɻ", "i", "t˭iɛɻ", "njəɻ"]);
 }
 
 #[test]

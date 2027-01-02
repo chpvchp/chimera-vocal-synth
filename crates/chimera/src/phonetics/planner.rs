@@ -161,9 +161,11 @@ pub fn expand_for_lang(ipa: &str, lang: super::syllables::Lang) -> Option<&'stat
     expand(ipa)
 }
 
-/// A rising nucleus (a rising diphthong or a triphthong): its first part is a short glide.
+/// A rising nucleus (a rising diphthong or a triphthong): its first part is a short glide. Not
+/// Vietnamese's iə and ɯə, which [`is_rising_for_lang`] knows: Mandarin asks here whether 球儿's
+/// i + ə is a nucleus, and [`expand`] has no such vowel.
 pub fn is_rising(ipa: &str) -> bool {
-    matches!(ipa, "ia" | "iə" | "iɛ" | "iɑ" | "iʊ" | "ua" | "uo" | "uɑ" | "uə" | "ɯə" | "yɛ" | "uɔ" | "əɝ" | "aɝ" | "iaʊ" | "iəʊ" | "uaɪ" | "ueɪ" | "u̠a" | "u̠ɔ" | "u̠ɑ" | "u̠ə" | "u̠aɪ" | "u̠eɪ" | "iʊ̠" | "iaʊ̠" | "iəʊ̠")
+    matches!(ipa, "ia" | "iɛ" | "iɑ" | "iʊ" | "ua" | "uo" | "uɑ" | "uə" | "yɛ" | "uɔ" | "əɝ" | "aɝ" | "iaʊ" | "iəʊ" | "uaɪ" | "ueɪ" | "u̠a" | "u̠ɔ" | "u̠ɑ" | "u̠ə" | "u̠aɪ" | "u̠eɪ" | "iʊ̠" | "iaʊ̠" | "iəʊ̠")
 }
 
 pub fn is_rising_for_lang(ipa: &str, lang: super::syllables::Lang) -> bool {

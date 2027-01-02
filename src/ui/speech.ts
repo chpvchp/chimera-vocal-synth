@@ -146,7 +146,7 @@ export async function speakText(text: string, o: { ipa: boolean; california?: bo
     if (lang === "vi" && !g2p.loaded && phrases.some((p) => p.segments.some((s) => s.english))) {
       await g2p.load().catch(() => {});
       if (token !== speakToken) return null;
-      phrases = readText(text, lang, o.dialect);
+      if (g2p.loaded) phrases = readText(text, lang, o.dialect);
     }
   }
   if (!phrases.length) return null;

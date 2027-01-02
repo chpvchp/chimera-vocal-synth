@@ -375,7 +375,7 @@ fn polish_lyrics_plan_as_a_song() {
     let syl = lyrics_to_syllables("Sto lat, sto lat, niech żyje, żyje nam.");
     let notes: Vec<SungNote> = syl.iter().enumerate().map(|(i, s)| SungNote { midi: 60.0 + (i % 5) as f64, beats: 1.0, syl: s.clone() }).collect();
     let bpm = 100.0;
-    let plan = plan_song(&notes, &SongOptions { body: BodyMix::FEMALE, bpm, t0: 0.35, vibrato: 35.0 });
+    let plan = plan_song(&notes, &SongOptions { body: BodyMix::FEMALE, bpm, t0: 0.35, vibrato: 35.0, lang: Lang::Pl });
     assert!(plan.end > 0.35 + notes.len() as f64 * 60.0 / bpm - 0.2, "{}", plan.end);
     assert!(plan.segments.iter().any(|s| s.ipa == "ɨ"));
 }

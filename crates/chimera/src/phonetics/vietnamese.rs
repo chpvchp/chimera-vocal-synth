@@ -918,6 +918,27 @@ fn number_words_from_digits(digits: &str) -> String {
     }
 }
 
+/// A phone number written in groups from `i` ("091 234 5678", "0912.345.678"): a first group of at
+/// least three digits that starts with 0, ten or eleven digits in all. Its digits, and where it ends.
+fn phone_number(chars: &[char], i: usize) -> Option<(String, usize)> {
+    let (mut digits, mut j, mut first) = (String::new(), i, 0);
+    loop {
+        while let Some(d) = chars.get(j).copied().and_then(ascii_digit) {
+            digits.push(d);
+            j += 1;
+        }
+        if first == 0 {
+            first = digits.len();
+        }
+        let more = matches!(chars.get(j), Some(' ' | '\u{A0}' | '.' | '-')) && chars.get(j + 1).copied().and_then(ascii_digit).is_some();
+        if !more {
+            break;
+        }
+        j += 1;
+    }
+    (digits.starts_with('0') && first >= 3 && matches!(digits.len(), 10 | 11)).then_some((digits, j))
+}
+
 /// Đổi các cụm chữ số trong văn bản thành lời tiếng Việt (tiền lệ Finnish/Turkish/English
 /// `expand_numbers`). Dấu chấm nhóm hàng nghìn; dấu phẩy hoặc dấu chấm thập phân đọc "phẩy";
 /// giờ `HH:MM` đọc "giờ". Dấu trừ U+2212 có thể đứng cách số bởi khoảng trắng; dấu gạch ngang
@@ -929,7 +950,7 @@ fn expand_numbers(text: &str) -> String {
     while i < chars.len() {
         let c = chars[i];
         let sign_digits = if matches!(c, '-' | '\u{2212}')
-            && (i == 0 || !(chars[i - 1].is_alphabetic() || ascii_digit(chars[i - 1]).is_some()))
+            && (i == 0 || !(chars[i - 1].is_alphabetic() || matches!(chars[i - 1], '\u{300}'..='\u{36F}') || ascii_digit(chars[i - 1]).is_some()))
         {
             let mut j = i + 1;
             if c == '\u{2212}' {
@@ -945,6 +966,13 @@ fn expand_numbers(text: &str) -> String {
             let negative = sign_digits.is_some();
             if let Some(start) = sign_digits {
                 i = start;
+            }
+            if !negative && let Some((phone, end)) = phone_number(&chars, i) {
+                out.push(' ');
+                out.push_str(&digit_words(&phone));
+                out.push(' ');
+                i = end;
+                continue;
             }
             let mut digits = String::new();
             while i < chars.len() {
@@ -1489,6 +1517,8 @@ mod tests {
         for text in ["Hà Nội - 1000 năm", "2020 - 2024"] {
             assert!(!expand_numbers(text).contains("âm"), "{text}");
         }
+        // however the word before it is typed: a combining mark is part of the word
+        assert!(!expand_numbers("he\u{323}\u{302}-2").contains("âm"));
         // a true minus still reads "âm": ASCII hugs the number, U+2212 may stand apart
         assert_eq!(expand_numbers("-10").trim(), "âm mười");
         assert_eq!(expand_numbers("− 3").trim(), "âm ba");
@@ -1502,6 +1532,11 @@ mod tests {
             speak_words("0912345678").1,
             vec!["không", "chín", "một", "hai", "ba", "bốn", "năm", "sáu", "bảy", "tám"]
         );
+        // in groups too, however they are parted
+        let phone = speak_words("0912345678").1;
+        for text in ["091 234 5678", "091.234.5678", "0912-345-678", "0912 345 678"] {
+            assert_eq!(speak_words(text).1, phone, "{text}");
+        }
         assert_eq!(speak_words("007").1, vec!["không", "không", "bảy"]);
         assert_eq!(speak_words("0.125").1, vec!["không", "phẩy", "một", "hai", "năm"]);
     }
