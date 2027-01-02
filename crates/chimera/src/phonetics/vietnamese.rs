@@ -845,8 +845,9 @@ fn number_words(n: u64) -> String {
     if n == 0 {
         return "không".to_string();
     }
-    // Bậc của nhóm, đủ cho u64 (nhóm thứ 6 là 10^18): "", nghìn, triệu, tỷ, rồi tổ hợp.
-    const UNITS: [&str; 7] = ["", " nghìn", " triệu", " tỷ", " nghìn tỷ", " triệu tỷ", " tỷ tỷ"];
+    // Bậc của nhóm, đủ cho u64 (nhóm thứ 6 là 10^18). Từ 10^9 trở lên, số tỷ được đọc trọn rồi mới
+    // nói "tỷ" một lần: 1.500.000.000.000 → "một nghìn năm trăm tỷ".
+    const UNITS: [&str; 7] = ["", " nghìn", " triệu", "", " nghìn", " triệu", " tỷ"];
     let mut groups = [0u64; 7];
     let mut count = 0;
     let mut rest = n;
@@ -859,6 +860,9 @@ fn number_words(n: u64) -> String {
     for i in (0..count).rev() {
         let g = groups[i];
         if g == 0 {
+            if i == 3 {
+                out.push_str(" tỷ");
+            }
             continue;
         }
         // Nhóm đầu đọc bình thường; nhóm sau cách một khoảng trắng, và hàng trăm = 0
@@ -879,6 +883,9 @@ fn number_words(n: u64) -> String {
             out.push_str(&vi_below_thousand(g));
         }
         out.push_str(UNITS[i]);
+        if i == 3 {
+            out.push_str(" tỷ");
+        }
     }
     out
 }
@@ -1408,6 +1415,11 @@ mod tests {
         assert_eq!(number_words(1500000000), "một tỷ năm trăm triệu");
         assert_eq!(number_words(2050000000), "hai tỷ không trăm năm mươi triệu");
         assert_eq!(number_words(2000000005), "hai tỷ không trăm linh năm");
+        // số tỷ đọc trọn, "tỷ" nói một lần
+        assert_eq!(number_words(1_000_000_000_000), "một nghìn tỷ");
+        assert_eq!(number_words(1_500_000_000_000), "một nghìn năm trăm tỷ");
+        assert_eq!(number_words(12_000_003_000_000), "mười hai nghìn tỷ không trăm linh ba triệu");
+        assert_eq!(number_words(1_000_000_000_000_000_000), "một tỷ tỷ");
         // số âm: expand_numbers thêm "âm" trước số
         assert_eq!(expand_numbers("-10").trim(), "âm mười");
     }
